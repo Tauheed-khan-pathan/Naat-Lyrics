@@ -1,4 +1,4 @@
-const DV='v=9';
+const DV='v=10';
 let all=[], poets=[], cat='All', size=1.05, full=null, fullLoading=false;
 // "Other" group (homepage category boxes only): the small categories live
 // under one box, but cards/pages still show their real category.
