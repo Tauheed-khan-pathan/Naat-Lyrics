@@ -72,6 +72,15 @@
     50% { transform: translateY(-18px); }
   }
   .scene { position: relative; z-index: 2; padding: 24px; max-width: 560px; }
+  .top-heading {
+    font-family: 'Brush Script MT', 'Segoe Script', 'Snell Roundhand', cursive;
+    font-size: 48px;
+    font-weight: normal;
+    color: #d6336c;
+    line-height: 1.2;
+    margin-bottom: 12px;
+    text-shadow: 0 2px 0 rgba(255,255,255,.7), 0 4px 16px rgba(122,32,72,.25);
+  }
   .hint {
     font-size: 20px;
     font-style: italic;
@@ -216,6 +225,7 @@
     to { transform: translateY(110vh) rotate(720deg); opacity: .9; }
   }
   @media (max-width: 480px) {
+    .top-heading { font-size: 40px; }
     .card h1 { font-size: 42px; }
     .hint { font-size: 18px; }
     .wish { font-size: 17px; }
@@ -229,6 +239,7 @@
   <div class="balloon b4"></div>
 
   <div class="scene" id="scene">
+    <h1 class="top-heading">Youm-e-Wiladat<br>Mubarak Naaz &#129392;&#129395;&#10024;</h1>
     <p class="hint">Someone has a surprise for you...</p>
     <div class="gift" id="gift" onclick="openGift()" role="button" aria-label="Open your gift">
       <div class="bow"><span></span><span></span></div>
