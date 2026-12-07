@@ -146,6 +146,7 @@
   /* wishes card */
   .card {
     position: relative; z-index: 2;
+    align-self: flex-start;
     background: rgba(255,255,255,.94);
     border: 2px solid #ffb3c6;
     border-radius: 24px;
@@ -178,7 +179,7 @@
   }
   .card-heading {
     font-family: 'Brush Script MT', 'Segoe Script', 'Snell Roundhand', cursive;
-    font-size: 38px;
+    font-size: 36px;
     font-weight: normal;
     color: #d6336c;
     line-height: 1.2;
@@ -203,8 +204,8 @@
   .urdu {
     font-family: 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', serif;
     direction: rtl;
-    font-size: 20px;
-    line-height: 2.2;
+    font-size: 21px;
+    line-height: 2.0;
     color: #5c2a42;
     margin-bottom: 18px;
   }
@@ -232,7 +233,7 @@
     to { transform: translateY(110vh) rotate(720deg); opacity: .9; }
   }
   @media (max-width: 480px) {
-    .card-heading { font-size: 32px; }
+    .card-heading { font-size: 30px; }
     .card h1 { font-size: 42px; }
     .hint { font-size: 18px; }
     .wish { font-size: 17px; }
@@ -323,6 +324,7 @@
     setTimeout(function () {
       document.getElementById('scene').style.display = 'none';
       document.getElementById('card').classList.add('show');
+      window.scrollTo(0, 0);
       confetti();
     }, 650);
   }
@@ -368,6 +370,7 @@
     document.getElementById('photoReveal').classList.remove('show');
     document.getElementById('miniGift').style.display = '';
     document.getElementById('scene').style.display = '';
+    window.scrollTo(0, 0);
   }
 </script>
 </body>
