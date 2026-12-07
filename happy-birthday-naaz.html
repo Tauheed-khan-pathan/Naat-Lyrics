@@ -80,15 +80,6 @@
     50% { transform: translateY(-18px); }
   }
   .scene { position: relative; z-index: 2; padding: 24px; max-width: 560px; }
-  .top-heading {
-    font-family: 'Brush Script MT', 'Segoe Script', 'Snell Roundhand', cursive;
-    font-size: 48px;
-    font-weight: normal;
-    color: #d6336c;
-    line-height: 1.2;
-    margin-bottom: 12px;
-    text-shadow: 0 2px 0 rgba(255,255,255,.7), 0 4px 16px rgba(122,32,72,.25);
-  }
   .hint {
     font-size: 20px;
     font-style: italic;
@@ -185,6 +176,14 @@
     color: #e75480;
     margin-bottom: 20px;
   }
+  .card-heading {
+    font-family: 'Brush Script MT', 'Segoe Script', 'Snell Roundhand', cursive;
+    font-size: 38px;
+    font-weight: normal;
+    color: #d6336c;
+    line-height: 1.2;
+    margin-bottom: 18px;
+  }
   .wish {
     font-size: 19px;
     line-height: 1.75;
@@ -233,7 +232,7 @@
     to { transform: translateY(110vh) rotate(720deg); opacity: .9; }
   }
   @media (max-width: 480px) {
-    .top-heading { font-size: 40px; }
+    .card-heading { font-size: 32px; }
     .card h1 { font-size: 42px; }
     .hint { font-size: 18px; }
     .wish { font-size: 17px; }
@@ -247,7 +246,6 @@
   <div class="balloon b4"></div>
 
   <div class="scene" id="scene">
-    <h1 class="top-heading">Youm-e-Wiladat<br>Mubarak Naaz &#129392;&#129395;&#10024;</h1>
     <p class="hint">Someone has a surprise for you...</p>
     <div class="gift" id="gift" onclick="openGift()" role="button" aria-label="Open your gift">
       <div class="bow"><span></span><span></span></div>
@@ -261,6 +259,7 @@
     <div class="cake">&#127874;</div>
     <h1>Happy Birthday<br>Naaz!</h1>
     <h2>Have the sweetest day</h2>
+    <h3 class="card-heading">Youm-e-Wiladat<br>Mubarak Naaz &#129392;&#129395;&#10024;</h3>
     <p class="wish">Today is all about you &mdash; your smile, your kindness, and the happiness you bring into every life you touch. May this year bring you everything you dream of, and may every single day feel as beautiful as you are.</p>
     <p class="urdu" lang="ur" dir="rtl">اللہ آپ کو سلامت رکھے، آپ ہمیشہ ہر لمحے خوش رہیں اور آپ کی ہر دعا قبول ہو۔<br>اور اللہ کرے آپ کی شادی ایک نیک لڑکے سے ہو، جس کا نام توحید ہو — وہ آپ کو بہت خوش رکھے 😊</p>
     <p class="sign">&mdash; Tauheed</p>
