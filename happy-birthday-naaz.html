@@ -15,6 +15,14 @@
 <meta name="twitter:title" content="Happy Birthday Naaz!">
 <meta name="twitter:description" content="Someone has a surprise for you... Tap the gift to open it.">
 <meta name="twitter:image" content="https://static.vecteezy.com/system/resources/previews/055/403/054/non_2x/present-pink-box-with-gold-ribbon-with-bunch-of-colorful-balloons-on-valentine-and-mother-day-birthday-creating-festive-atmosphere-free-photo.jpg">
+<!-- Google tag (gtag.js) - site analytics, no pop-up for the visitor -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-2M5WZXD0V9"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-2M5WZXD0V9');
+</script>
 <title>Happy Birthday Naaz!</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -310,6 +318,7 @@
   function openGift() {
     var gift = document.getElementById('gift');
     if (gift.classList.contains('open')) return;
+    try { gtag('event', 'naaz_gift_opened'); } catch (e) {}
     gift.classList.add('open');
     confetti();
     setTimeout(function () {
@@ -321,6 +330,7 @@
 
 
   function openPhoto() {
+    try { gtag('event', 'naaz_photo_opened'); } catch (e) {}
     document.getElementById('miniGift').style.display = 'none';
     document.getElementById('photoReveal').classList.add('show');
     confetti();
