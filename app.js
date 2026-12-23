@@ -102,6 +102,7 @@ function fuzzyMatch(text,q){
 }
 let vocabCache=null, vocabCacheFor=null;
 function getVocab(){
+  if(regVocabSet) return regVocabSet;
   const src=full||all;
   if(vocabCache&&vocabCacheFor===src) return vocabCache;
   const s=new Set();
@@ -197,9 +198,9 @@ function highlight(text,q){
 // the query — shown as a highlighted snippet when the match is deeper than
 // the card's 2-line preview. Only called for rendered full-text hits.
 function firstMatchLine(x,q){
-  const pools=[...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[])];
-  const ov=x.other_version||{};
-  pools.push(...(ov.roman||[]),...(ov.hindi||[]),...(ov.urdu||[]));
+  const pools=Array.isArray(x)?x:[...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[])];
+  if(!Array.isArray(x)){ const ov=x.other_version||{};
+  pools.push(...(ov.roman||[]),...(ov.hindi||[]),...(ov.urdu||[])); }
   for(const line of pools){ if(strongMatch(line,q)) return line; }
   for(const line of pools){ if(fuzzyMatch(line,q)) return line; }
   return null;
@@ -211,7 +212,7 @@ function card(x,q,fullOnly){
   const poetHtml=poetObj?`<a href="poet.html?id=${poetObj.id}">${poetName}</a>`:poetName;
   let snippet='';
   if(q && fullOnly && fullOnly.has(x.id)){
-    const ml=firstMatchLine(x,q);
+    const ml=firstMatchLine(snippetLines[x.id]||x,q);
     if(ml && !preview.includes(ml)) snippet=`<div class="lines preview" style="font-size:${size}rem">… ${highlight(ml,q)}</div>`;
   }
   return `<article class="card"><h2><a href="lyric/${x.id}.html">${highlight(x.title,q||'')}</a></h2><div class="meta">${highlight(x.category,q||'')} • Shayar: ${poetHtml}</div><div class="lines preview" style="font-size:${size}rem">${preview.map(l=>highlight(l,q||'')).join('\n')}</div>${snippet}<a class="read" href="lyric/${x.id}.html">Read full ${x.category||'lyrics'}</a></article>`;
@@ -236,6 +237,138 @@ function renderHome(){
   if(sm) sm.onclick=()=>ensureIndex(()=>{shown+=PAGE; render(false);});
   document.body.classList.remove('loading');
 }
+
+// ---- Search register (SEO Problem 3) ----
+// Deep line search used to download lyrics-a..f.json (~25.6 MB raw /
+// ~6.58 MB gzip) and parse it on the phone. Now it uses the sharded
+// register built by build-search-register.py: vocab.json (every word,
+// ~380 KB gzip, once, cached) is scanned with the SAME fuzzy rule as
+// before to find candidate words, then only the register buckets those
+// words live in are fetched (a few KB each), and line buckets only for
+// displayed full-text-only cards (highlight snippet). If any register
+// fetch fails, search falls back to the old chunk download.
+let regVocab=null, regVocabSet=null, regVocabByLen=null;
+const regBucketCache={}, lineBucketCache={}, snippetLines={};
+const deepCache={}; let deepLoadingFor=null, deepFailed=false;
+function regBucketOf(word){
+  let h=5381;
+  for(const ch of [...word].slice(0,2)) h=((h*33)+ch.codePointAt(0))>>>0;
+  return h%256;
+}
+function fetchJson(url){ return fetch(url).then(r=>{ if(!r.ok) throw new Error(url); return r.json(); }); }
+function loadVocab(){
+  if(regVocab) return Promise.resolve(regVocab);
+  return fetchJson('search/vocab.json?'+DV).then(v=>{
+    regVocab=v; regVocabSet=new Set(v); regVocabByLen={};
+    for(const w of v){ const l=w.length; (regVocabByLen[l]=regVocabByLen[l]||[]).push(w); }
+    return v;
+  });
+}
+function loadBucket(cache,prefix,n){
+  if(cache[n]) return cache[n];
+  cache[n]=fetchJson('search/'+prefix+'-'+String(n).padStart(3,'0')+'.json?'+DV)
+    .catch(e=>{ delete cache[n]; throw e; });
+  return cache[n];
+}
+// Bounded Damerau-Levenshtein: true when editDist(a,b) <= lim, with
+// early exit — same result as editDist()<=lim, far cheaper over the
+// whole vocabulary.
+function editDistLE(a,b,lim){
+  const m=a.length, n=b.length;
+  if(Math.abs(m-n)>lim) return false;
+  const INF=lim+1;
+  let prev2=new Array(n+1).fill(INF), prev=new Array(n+1).fill(INF), cur=new Array(n+1).fill(INF);
+  for(let j=0;j<=Math.min(n,lim);j++) prev[j]=j;
+  for(let i=1;i<=m;i++){
+    cur.fill(INF);
+    if(i<=lim) cur[0]=i;
+    let rowMin=cur[0];
+    const j0=Math.max(1,i-lim), j1=Math.min(n,i+lim);
+    for(let j=j0;j<=j1;j++){
+      const cost=a[i-1]===b[j-1]?0:1;
+      let v=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost);
+      if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) v=Math.min(v, prev2[j-2]+1);
+      cur[j]=v; if(v<rowMin) rowMin=v;
+    }
+    if(rowMin>lim) return false;
+    const t=prev2; prev2=prev; prev=cur; cur=t;
+  }
+  return prev[n]<=lim;
+}
+// Candidate vocab words for one query word, split exactly like the old
+// wordMatch(): substring hits are "strong", 1-2 edit hits are fuzzy.
+const candidateCache={};
+function candidateWords(qw){
+  if(candidateCache[qw]) return candidateCache[qw];
+  const sub=[], fuzzy=[];
+  for(const w of regVocab) if(w.includes(qw)) sub.push(w);
+  for(let l=Math.max(2,qw.length-2); l<=qw.length+2; l++){
+    for(const w of (regVocabByLen[l]||[])){
+      if(w.includes(qw)) continue;
+      const lim=w.length<=5?1:2;
+      if(editDistLE(qw,w,lim)) fuzzy.push(w);
+    }
+  }
+  return candidateCache[qw]={sub, fuzzy};
+}
+function postingsInto(bucketData, words, set){
+  for(const w of words){
+    const deltas=bucketData[w]; if(!deltas) continue;
+    let i=0; for(const d of deltas){ i+=d; set.add(i); }
+  }
+}
+// Returns {exact:Set(id), fuzzy:Set(id)} for the query, or null when the
+// register cannot answer (no 3+ letter words / fetch failure) and the
+// caller must fall back to the old chunk scan.
+function deepSearch(q){
+  const qwords=queryWords(q);
+  if(!qwords.length) return Promise.resolve(null);
+  return loadVocab().then(()=>{
+    const perWord=qwords.map(candidateWords);
+    const buckets=new Set();
+    for(const c of perWord) for(const w of [...c.sub,...c.fuzzy]) buckets.add(regBucketOf(w));
+    return Promise.all([...buckets].map(n=>loadBucket(regBucketCache,'reg',n).then(d=>[n,d])))
+      .then(pairs=>{ const bucketData=Object.fromEntries(pairs);
+        let exact=null, fuzzy=null;
+        for(const c of perWord){
+          const subSet=new Set(), allSet=new Set();
+          for(const w of c.sub) postingsInto(bucketData[regBucketOf(w)]||{},[w],subSet);
+          for(const w of c.fuzzy) postingsInto(bucketData[regBucketOf(w)]||{},[w],allSet);
+          for(const i of subSet) allSet.add(i);
+          exact=exact===null?subSet:new Set([...exact].filter(i=>subSet.has(i)));
+          fuzzy=fuzzy===null?allSet:new Set([...fuzzy].filter(i=>allSet.has(i)));
+        }
+        const toIds=set=>new Set([...set].sort((a,b)=>a-b).map(i=>all[i]&&all[i].id).filter(Boolean));
+        return {exact:toIds(exact), fuzzy:toIds(fuzzy)};
+      });
+  }).catch(()=>null);
+}
+// Fetch line buckets for displayed full-text-only cards, then re-render
+// so their highlighted snippet appears. Cards show immediately either way.
+let snippetLoading=false;
+function ensureSnippets(ids){
+  const need=ids.filter(id=>!(id in snippetLines));
+  if(!need.length || snippetLoading) return;
+  const idxOf=id=>all.findIndex(x=>x.id===id);
+  const buckets=new Set(need.map(id=>idxOf(id)%512));
+  snippetLoading=true;
+  Promise.all([...buckets].map(n=>loadBucket(lineBucketCache,'lines',n).then(d=>{
+    for(const k in d){ const x=all[+k]; if(x) snippetLines[x.id]=d[k]; }
+  }))).then(()=>{ snippetLoading=false; render(false); })
+  .catch(()=>{ snippetLoading=false; need.forEach(id=>{ snippetLines[id]=[]; }); });
+}
+function loadFullChunks(){
+  if(full||fullLoading) return;
+  fullLoading=true;
+  Promise.all([
+    fetch('lyrics-a.json?'+DV).then(r=>r.json()).catch(()=>[]),
+    fetch('lyrics-b.json?'+DV).then(r=>r.json()).catch(()=>[]),
+    fetch('lyrics-c.json?'+DV).then(r=>r.json()).catch(()=>[]),
+    fetch('lyrics-d.json?'+DV).then(r=>r.json()).catch(()=>[]),
+    fetch('lyrics-e.json?'+DV).then(r=>r.json()).catch(()=>[]),
+    fetch('lyrics-f.json?'+DV).then(r=>r.json()).catch(()=>[])
+  ]).then(parts=>{full=[...parts[0],...parts[1],...parts[2],...parts[3],...parts[4],...parts[5]]; fullLoading=false; render();});
+}
 function render(reset=true){
   if(reset) shown=PAGE;
   const q=searchEl.value.trim().toLowerCase();
@@ -249,18 +382,29 @@ function render(reset=true){
   let items=all.filter(x=>inCat(x) && (!q || strongMatch(indexText(x),q)));
   if(q && items.length===0) items=all.filter(x=>inCat(x) && matchesIndex(x,q));
   const strong=!q || items.some(x=>strongMatch(indexText(x),q));
-  if(q && !full && !fullLoading && (items.length===0 || !strong)){
-    fullLoading=true;
-    Promise.all([
-      fetch('lyrics-a.json?'+DV).then(r=>r.json()).catch(()=>[]),
-      fetch('lyrics-b.json?'+DV).then(r=>r.json()).catch(()=>[]),
-      fetch('lyrics-c.json?'+DV).then(r=>r.json()).catch(()=>[]),
-      fetch('lyrics-d.json?'+DV).then(r=>r.json()).catch(()=>[]),
-      fetch('lyrics-e.json?'+DV).then(r=>r.json()).catch(()=>[]),
-      fetch('lyrics-f.json?'+DV).then(r=>r.json()).catch(()=>[])
-    ]).then(parts=>{full=[...parts[0],...parts[1],...parts[2],...parts[3],...parts[4],...parts[5]]; fullLoading=false; render();});
-    listEl.innerHTML='<div class="empty"><p>Searching full lyrics, please wait…</p></div>';
-    return;
+  if(q && !full && (items.length===0 || !strong)){
+    if(deepFailed && !full){ loadFullChunks(); listEl.innerHTML='<div class="empty"><p>Searching full lyrics, please wait…</p></div>'; return; }
+    else if(deepCache[q]){
+      const deep=deepCache[q];
+      const byId={}; all.forEach(x=>{ byId[x.id]=x; });
+      const exact=[...deep.exact].map(id=>byId[id]).filter(x=>x&&inCat(x));
+      const exactIds=new Set(exact.map(x=>x.id));
+      const indexIds=new Set(items.map(x=>x.id));
+      const fm=[...deep.fuzzy].map(id=>byId[id]).filter(x=>x&&inCat(x));
+      items=[...exact, ...items.filter(x=>!exactIds.has(x.id)), ...fm.filter(x=>!exactIds.has(x.id) && !indexIds.has(x.id))];
+      fullOnly=new Set(items.filter(x=>!indexIds.has(x.id)).map(x=>x.id));
+    } else {
+      if(deepLoadingFor!==q){
+        deepLoadingFor=q;
+        deepSearch(q).then(res=>{
+          if(deepLoadingFor===q) deepLoadingFor=null;
+          if(res) deepCache[q]=res; else deepFailed=true;
+          render();
+        });
+      }
+      listEl.innerHTML='<div class="empty"><p>Searching full lyrics, please wait…</p></div>';
+      return;
+    }
   }
   if(q && full){
     const fm=full.filter(x=>inCat(x) && matchesFull(x,q));
@@ -308,6 +452,7 @@ function render(reset=true){
     const sugg=(q && items.length===0)?suggestCorrection(q):null;
     const suggHtml=sugg?`<div class="empty"><p>Did you mean: <a href="#" id="didYouMean">${sugg}</a>?</p></div>`:'';
     listEl.innerHTML = suggHtml + (items.length ? items.slice(0,shown).map(x=>card(x,q,fullOnly)).join('') + (items.length>shown?`<button id="seeMore" class="see-more">See more (${items.length-shown} more)</button>`:'') : '<div class="empty"><p>No results found.</p><p>Try another word, or just part of a line — search works across every line and word.</p></div>');
+    if(fullOnly) ensureSnippets(items.slice(0,shown).filter(x=>fullOnly.has(x.id)).map(x=>x.id));
     const suggLink=document.getElementById('didYouMean');
     if(suggLink) suggLink.onclick=(e)=>{e.preventDefault(); searchEl.value=sugg; syncClear(); render(); searchEl.focus();};
   }
