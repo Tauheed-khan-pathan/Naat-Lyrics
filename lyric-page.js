@@ -1,3 +1,4 @@
+/*brand-name*/(function(){function b(){document.querySelectorAll('.logo,.foot-logo,.loading-name .ghost,.loading-name .solid').forEach(function(e){e.textContent='Allnaat.com';});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',b);else b();})();
 // Shared behaviour for static lyric pages (lyric/<id>.html) — Audit D.
 // The lyric text is already in the HTML (one div per language); this
 // script only toggles languages, font size, font choice, dark mode,
