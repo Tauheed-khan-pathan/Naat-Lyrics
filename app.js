@@ -197,7 +197,7 @@ function suggestCorrection(q){
   const corrected=qwords.map(qw=>{
     if(vocab.has(qw)) return qw;
     let best=null, bestS=0;
-    const cands=regVocab?candidateWords(qw):(idxVocab?idxCandidateWords(qw):null);
+    const cands=candidateCache[qw]||idxCandidateCache[qw]||null;
     if(cands){
       for(const [w,sc] of cands) if(sc>bestS){ bestS=sc; best=w; }
     } else {
@@ -349,20 +349,27 @@ function regBucketOf(word){
   return h%256;
 }
 function fetchJson(url){ return fetch(url).then(r=>{ if(!r.ok) throw new Error(url); return r.json(); }); }
+let regVocabLoading=null;
 function loadVocab(){
   if(regVocab) return Promise.resolve(regVocab);
-  return fetchJson('search/vocab.json?'+DV).then(v=>{
-    regVocab=v; regVocabSet=new Set(v); regVocabByLen={};
-    regVocabNorm=new Array(v.length); regNormToWords={}; regByNormFirst={};
+  if(regVocabLoading) return regVocabLoading;
+  regVocabLoading=fetchJson('search/vocab.json?'+DV).then(async v=>{
+    const byLen={}, norms=new Array(v.length), normTo={}, byFirst={};
+    // Build lookup maps in small slices, yielding to the browser, so
+    // typing stays free even while the vocabulary is prepared.
     for(let i=0;i<v.length;i++){
       const w=v[i], l=w.length;
-      (regVocabByLen[l]=regVocabByLen[l]||[]).push(w);
-      const n=normWord(w); regVocabNorm[i]=n;
-      (regNormToWords[n]=regNormToWords[n]||[]).push(w);
-      (regByNormFirst[n[0]]=regByNormFirst[n[0]]||[]).push(w);
+      (byLen[l]=byLen[l]||[]).push(w);
+      const n=normWord(w); norms[i]=n;
+      (normTo[n]=normTo[n]||[]).push(w);
+      (byFirst[n[0]]=byFirst[n[0]]||[]).push(w);
+      if(i%6000===5999) await yieldToBrowser();
     }
+    regVocab=v; regVocabSet=new Set(v); regVocabByLen=byLen;
+    regVocabNorm=norms; regNormToWords=normTo; regByNormFirst=byFirst;
     return v;
-  });
+  }).catch(e=>{ regVocabLoading=null; throw e; });
+  return regVocabLoading;
 }
 function loadBucket(cache,prefix,n){
   if(cache[n]) return cache[n];
@@ -437,24 +444,27 @@ function oneEditVariants(qw){
   return [...out];
 }
 const candidateCache={};
-function candidateWords(qw){
+async function candidateWords(qw,token){
   if(candidateCache[qw]) return candidateCache[qw];
   const out=new Map();
   const add=(w,sc)=>{ if(sc>=MATCH_MIN && sc>(out.get(w)||0)) out.set(w,sc); };
   if(regVocabSet.has(qw)) add(qw,100);
   const nq=normWord(qw);
   for(const w of (regNormToWords[nq]||[])) add(w,92);
+  let sliceStart=Date.now();
   for(let i=0;i<regVocab.length;i++){
     const w=regVocab[i];
     if(w.includes(qw)||qw.includes(w)) add(w,wordScore(qw,w));
     else if(regVocabNorm[i].includes(nq)||nq.includes(regVocabNorm[i])) add(w,wordScore(qw,w));
+    if(i%1000===999 && Date.now()-sliceStart>8){ await yieldToBrowser(); sliceStart=Date.now(); if(token!==undefined && token!==searchToken) return null; }
   }
   const lim=qw.length<=3?1:(qw.length<=6?2:3);
   for(const v of oneEditVariants(qw)) if(regVocabSet.has(v)) add(v,wordScore(qw,v));
   const fuzzyPool=new Set([...(regByNormFirst[nq[0]]||[]),...(regByNormFirst[normWord(qw[0])]||[])]);
+  let poolCount=0; sliceStart=Date.now();
   for(const w of fuzzyPool){
-    if(out.has(w)||Math.abs(w.length-qw.length)>lim) continue;
-    add(w,wordScore(qw,w));
+    if(!out.has(w) && Math.abs(w.length-qw.length)<=lim) add(w,wordScore(qw,w));
+    if(++poolCount%250===0 && Date.now()-sliceStart>8){ await yieldToBrowser(); sliceStart=Date.now(); if(token!==undefined && token!==searchToken) return null; }
   }
   // Cap pathological candidate lists (very common substrings), best first.
   let entries=[...out.entries()];
@@ -472,8 +482,9 @@ async function deepSearch(q, token){
     await loadVocab();
     const perWord=[];
     for(const qw of qwords){
-      perWord.push(candidateWords(qw));
-      if(token!==undefined && token!==searchToken) return null; // stale
+      const c=await candidateWords(qw,token);
+      if(!c || (token!==undefined && token!==searchToken)) return null; // stale
+      perWord.push(c);
       await yieldToBrowser();
     }
     const buckets=new Set();
@@ -482,7 +493,8 @@ async function deepSearch(q, token){
     if(token!==undefined && token!==searchToken) return null;
     const bucketData=Object.fromEntries(pairs);
     const scores=new Map(); // idx -> {per:[best score per query word],bonus}
-    perWord.forEach((c,qi)=>{
+    for(let qi=0;qi<perWord.length;qi++){
+      const c=perWord[qi];
       const best=new Map(); // idx -> best score for this query word
       for(const [w,sc] of c){
         const deltas=(bucketData[regBucketOf(w)]||{})[w]; if(!deltas) continue;
@@ -494,7 +506,9 @@ async function deepSearch(q, token){
         if(!e){ e={per:new Array(qwords.length).fill(0),bonus:0}; scores.set(i,e); }
         if(sc>e.per[qi]) e.per[qi]=sc;
       }
-    });
+      await yieldToBrowser();
+      if(token!==undefined && token!==searchToken) return null;
+    }
     return scores;
   }catch(e){ return null; }
 }
@@ -526,31 +540,45 @@ function loadFullChunks(){
   ]).then(parts=>{full=[...parts[0],...parts[1],...parts[2],...parts[3],...parts[4],...parts[5]]; fullLoading=false; render();});
 }
 // ---- Scored search orchestration ----
-// Typing must never block: the input handler only (re)arms a debounce
-// timer and bumps searchToken. The search itself runs async in phases
-// (index scores -> register deep scores), yielding to the browser
-// between phases; stale results (token changed) are discarded. The
-// previous list stays on screen until new results are ready.
+// Search starts IMMEDIATELY on every keystroke/delete (no debounce
+// wait), but typing must never block: the input handler only bumps
+// searchToken and schedules the search for the next browser tick, so
+// the character paints first. Heavy work then runs in small async
+// slices (index scores -> register deep scores), yielding to the
+// browser throughout; stale results (token changed) are discarded.
+// The previous list stays on screen until new results are ready.
 let searchToken=0, lastSearch=null; // {key, items, fullOnly}
 let idxVocab=null, idxWordPostings=null, idxTitleWords=null, idxPreviewWords=null, idxNormToWords=null;
+let idxBuildPromise=null;
 function buildIndexSearch(){
-  if(idxVocab) return;
-  idxWordPostings=new Map(); idxTitleWords=[]; idxPreviewWords=[]; idxNormToWords={};
-  all.forEach((x,i)=>{
-    const titleWords=new Set(x.title.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2));
-    idxTitleWords.push(titleWords);
-    idxPreviewWords.push(new Set((x.preview||[]).join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2)));
-    const words=new Set(indexText(x).toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2));
-    for(const w of words){
-      if(!idxWordPostings.has(w)) idxWordPostings.set(w,[]);
-      idxWordPostings.get(w).push(i);
+  if(idxVocab) return Promise.resolve();
+  if(idxBuildPromise) return idxBuildPromise;
+  idxBuildPromise=(async()=>{
+    const postings=new Map(), titleWords=[], previewWords=[], normTo={};
+    for(let i=0;i<all.length;i++){
+      const x=all[i];
+      titleWords.push(new Set(x.title.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2)));
+      previewWords.push(new Set((x.preview||[]).join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2)));
+      const words=new Set(indexText(x).toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2));
+      for(const w of words){
+        if(!postings.has(w)) postings.set(w,[]);
+        postings.get(w).push(i);
+      }
+      if(i%350===349) await yieldToBrowser();
     }
-  });
-  idxVocab=[...idxWordPostings.keys()];
-  for(const w of idxVocab){ const n=normWord(w); (idxNormToWords[n]=idxNormToWords[n]||[]).push(w); }
+    const vocab=[...postings.keys()];
+    for(let i=0;i<vocab.length;i++){
+      const w=vocab[i], n=normWord(w);
+      (normTo[n]=normTo[n]||[]).push(w);
+      if(i%6000===5999) await yieldToBrowser();
+    }
+    idxWordPostings=postings; idxTitleWords=titleWords; idxPreviewWords=previewWords;
+    idxNormToWords=normTo; idxVocab=vocab;
+  })();
+  return idxBuildPromise;
 }
 const idxCandidateCache={};
-function idxCandidateWords(qw){
+async function idxCandidateWords(qw,token){
   if(idxCandidateCache[qw]) return idxCandidateCache[qw];
   const out=new Map();
   const add=(w,sc)=>{ if(sc>=MATCH_MIN && sc>(out.get(w)||0)) out.set(w,sc); };
@@ -558,25 +586,34 @@ function idxCandidateWords(qw){
   const nq=normWord(qw);
   for(const w of (idxNormToWords[nq]||[])) add(w,92);
   for(const v of oneEditVariants(qw)) if(idxWordPostings.has(v)) add(v,wordScore(qw,v));
-  for(const w of idxVocab){
-    if(out.has(w)) continue;
-    if(w.includes(qw)||qw.includes(w)){ add(w,wordScore(qw,w)); continue; }
-    const nw=normWord(w);
-    if(nw.includes(nq)||nq.includes(nw)){ add(w,wordScore(qw,w)); continue; }
-    if(Math.abs(w.length-qw.length)>3||nw[0]!==nq[0]) continue;
-    add(w,wordScore(qw,w));
+  let idxSliceStart=Date.now();
+  for(let vi=0;vi<idxVocab.length;vi++){
+    const w=idxVocab[vi];
+    if(!out.has(w)){
+      if(w.includes(qw)||qw.includes(w)) add(w,wordScore(qw,w));
+      else {
+        const nw=normWord(w);
+        if(nw.includes(nq)||nq.includes(nw)) add(w,wordScore(qw,w));
+        else if(Math.abs(w.length-qw.length)<=3 && nw[0]===nq[0]) add(w,wordScore(qw,w));
+      }
+    }
+    if(vi%1000===999 && Date.now()-idxSliceStart>8){ await yieldToBrowser(); idxSliceStart=Date.now(); if(token!==undefined && token!==searchToken) return null; }
   }
   return idxCandidateCache[qw]=out;
 }
 // Map idx -> {per:[score per query word], bonus} from title/poet/
 // category/preview. Title hits earn a bonus so the right kalaam
 // outranks line-only coincidences.
-function indexScores(q,qwords){
-  buildIndexSearch();
+async function indexScores(q,qwords,token){
+  await buildIndexSearch();
+  if(token!==undefined && token!==searchToken) return null;
   const scores=new Map();
-  qwords.forEach((qw,qi)=>{
+  for(let qi=0;qi<qwords.length;qi++){
+    const qw=qwords[qi];
+    const cand=await idxCandidateWords(qw,token);
+    if(!cand) return null;
     const best=new Map(), titleBest=new Map(), previewBest=new Map();
-    for(const [w,sc] of idxCandidateWords(qw)){
+    for(const [w,sc] of cand){
       for(const i of idxWordPostings.get(w)){
         if(sc>(best.get(i)||0)) best.set(i,sc);
         if(idxTitleWords[i].has(w) && sc>(titleBest.get(i)||0)) titleBest.set(i,sc);
@@ -592,7 +629,9 @@ function indexScores(q,qwords){
     // a query matching the title must outrank full-text coincidences.
     for(const [i,sc] of titleBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*1.1;
     for(const [i,sc] of previewBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*0.25;
-  });
+    await yieldToBrowser();
+    if(token!==undefined && token!==searchToken) return null;
+  }
   // Exact phrase in the title is the strongest signal of all.
   for(const [i,e] of scores){
     if(all[i].title.toLowerCase().includes(q)) e.bonus+=150;
@@ -614,15 +653,21 @@ function mergeScores(a,b,n){
 }
 // Rarity weight per query word: common words (liye, hai, tumhare)
 // count less than distinctive ones (zameen, zaman).
-function queryWeights(qwords){
-  buildIndexSearch();
-  return qwords.map(qw=>{
+async function queryWeights(qwords,token){
+  await buildIndexSearch();
+  const weights=[];
+  for(const qw of qwords){
+    const cand=await idxCandidateWords(qw,token);
+    if(!cand) return null;
     const seen=new Set();
-    for(const w of idxCandidateWords(qw).keys())
+    for(const w of cand.keys())
       for(const i of idxWordPostings.get(w)) seen.add(i);
     const df=Math.max(seen.size,1);
-    return Math.max(0.3,Math.min(1.1,Math.log10(all.length/df)/1.6));
-  });
+    weights.push(Math.max(0.3,Math.min(1.1,Math.log10(all.length/df)/1.6)));
+    await yieldToBrowser();
+    if(token!==undefined && token!==searchToken) return null;
+  }
+  return weights;
 }
 function rankedItems(scores,qwords,weights){
   const n=qwords.length, rows=[];
@@ -669,20 +714,24 @@ async function lineBonus(rows,qwords,token){
     }
     if(bestMatched>=Math.ceil(qwords.length/2)) r.rank+=bestTotal*0.9;
     r.lineMatched=bestMatched;
+    await yieldToBrowser();
+    if(token!==searchToken) return rows;
   }
   top.sort((a,b)=>b.matched-a.matched||b.rank-a.rank||a.i-b.i);
   return [...top,...rows.slice(24)];
 }
 async function runSearch(q,token){
+  await yieldToBrowser(); // let the typed character paint first
+  if(token!==searchToken) return;
   const qwords=queryWords(q);
   let items=[], fullOnly=new Set();
   if(!qwords.length){
     items=all.filter(x=>inCat(x)&&indexText(x).toLowerCase().includes(q));
   } else {
-    const idx=indexScores(q,qwords);
-    const weights=queryWeights(qwords);
-    await yieldToBrowser();
-    if(token!==searchToken) return;
+    const idx=await indexScores(q,qwords,token);
+    if(!idx || token!==searchToken) return;
+    const weights=await queryWeights(qwords,token);
+    if(!weights || token!==searchToken) return;
     const idxRows=rankedItems(idx,qwords,weights);
     const top=idxRows[0];
     const indexComplete=top && top.matched===qwords.length && top.total>=62*qwords.length;
@@ -733,7 +782,7 @@ function displayResults(q){
   listEl.innerHTML = suggHtml + (items.length ? items.slice(0,shown).map(x=>card(x,q,fullOnly)).join('') + (items.length>shown?`<button id="seeMore" class="see-more">See more (${items.length-shown} more)</button>`:'') : '<div class="empty"><p>No results found.</p><p>Try another word, or just part of a line — search works across every line and word.</p></div>');
   if(fullOnly) ensureSnippets(items.slice(0,shown).filter(x=>fullOnly.has(x.id)).map(x=>x.id));
   const suggLink=document.getElementById('didYouMean');
-  if(suggLink) suggLink.onclick=(e)=>{e.preventDefault(); searchEl.value=sugg; syncClear(); render(); searchEl.focus();};
+  if(suggLink) suggLink.onclick=(e)=>{e.preventDefault(); searchEl.value=sugg; syncClear(); cancelScheduledSearch(); render(); searchEl.focus();};
   _wireSeeMore();
   document.body.classList.remove('loading');
 }
@@ -790,7 +839,7 @@ function render(reset=true){
     listEl.innerHTML = suggHtml + (items.length ? items.slice(0,shown).map(x=>card(x,q,fullOnly)).join('') + (items.length>shown?`<button id="seeMore" class="see-more">See more (${items.length-shown} more)</button>`:'') : '<div class="empty"><p>No results found.</p><p>Try another word, or just part of a line — search works across every line and word.</p></div>');
     if(fullOnly) ensureSnippets(items.slice(0,shown).filter(x=>fullOnly.has(x.id)).map(x=>x.id));
     const suggLink=document.getElementById('didYouMean');
-    if(suggLink) suggLink.onclick=(e)=>{e.preventDefault(); searchEl.value=sugg; syncClear(); render(); searchEl.focus();};
+    if(suggLink) suggLink.onclick=(e)=>{e.preventDefault(); searchEl.value=sugg; syncClear(); cancelScheduledSearch(); render(); searchEl.focus();};
   }
   _wireSeeMore();
   document.body.classList.remove('loading');
@@ -799,14 +848,24 @@ const _wireSeeMore=()=>{const b=document.getElementById('seeMore'); if(b) b.oncl
 const clearBtn=document.getElementById('clearSearch');
 function syncClear(){ if(clearBtn) clearBtn.classList.toggle('show', !!searchEl.value); }
 syncClear();
-// Typing must be instant: the input handler does NO searching, scanning
-// or rendering — it only invalidates stale results and (re)arms a
-// 200ms debounce timer, so every character appears in the search bar
-// the moment it is typed. The search itself runs async afterwards
-// (see runSearch) and never blocks the next keystroke.
-let searchTimer=null;
-searchEl.oninput=()=>{ syncClear(); searchToken++; clearTimeout(searchTimer); searchTimer=setTimeout(()=>render(),200); };
-if(clearBtn) clearBtn.onclick=()=>{ searchToken++; clearTimeout(searchTimer); searchEl.value=''; syncClear(); lastSearch=null; render(); searchEl.focus(); };
+// Typing AND searching are both instant: every keystroke/delete
+// starts a search right away in the background (NO debounce wait),
+// while the input handler itself does no searching/scanning/rendering
+// — it only invalidates stale results and schedules the search for
+// the next browser tick (0ms), so the character paints in the search
+// bar the moment it is typed, exactly like typing in a chat. Heavy
+// work runs in small async slices (see runSearch) and never blocks
+// the next keystroke; stale results are discarded by token.
+let searchScheduled=false, searchScheduleSeq=0;
+function scheduleSearchNow(){
+  if(searchScheduled) return;
+  searchScheduled=true;
+  const seq=++searchScheduleSeq;
+  setTimeout(()=>{ if(seq!==searchScheduleSeq) return; searchScheduled=false; render(); },0);
+}
+function cancelScheduledSearch(){ searchScheduleSeq++; searchScheduled=false; }
+searchEl.oninput=()=>{ syncClear(); searchToken++; scheduleSearchNow(); };
+if(clearBtn) clearBtn.onclick=()=>{ searchToken++; cancelScheduledSearch(); searchEl.value=''; syncClear(); lastSearch=null; render(); searchEl.focus(); };
 
 const darkBtn=document.getElementById('darkToggle');
 function applyDark(){const d=localStorage.getItem('naat-dark')==='1';document.body.classList.toggle('dark',d);}
