@@ -59,16 +59,65 @@ function scrollActiveTabIntoView(){
   const r=t.getBoundingClientRect(), c=tabsEl.getBoundingClientRect();
   if(r.left<c.left||r.right>c.right) t.scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'});
 }
-// ---- Typo-tolerant (fuzzy) search ----
+// ---- Typo-tolerant (fuzzy) search, score-based ----
 // Words are split on anything that is not a letter or digit, so
 // "tajdar-e-haram" becomes [tajdar, haram] and glue words (e, ke, ki)
-// are ignored. A query matches when EVERY word (3+ letters) matches
-// some word of the lyric, in any order, either as a substring or
-// within 1-2 edits (Damerau-Levenshtein, transposition counts as 1).
-// Exact-phrase matches keep working exactly as before (fast path).
+// are ignored. Matching is SCORE-based (23 Dec 2026 fix): every query
+// word earns a score against a kalaam word — exact > Roman-Urdu
+// spelling-normalized (zameen/zamin, sarkaar/sarkar, rasool/rasul,
+// madina/madeena, z/j, q/k, ph/f, v/w, doubled letters, aspirate h)
+// > substring > 1-3 edits (Damerau-Levenshtein). A kalaam no longer
+// needs EVERY query word to match: results rank by matched-word count
+// then total score, with a threshold so weak/unrelated hits do not
+// clutter the list. E.g. "Zamino zma tumhare liye" now finds
+// "Zameen-o-Zaman Tumhare Liye" (zamino~zameen, zma~zaman).
 function queryWords(q){
   return q.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=3);
 }
+const _normCache={};
+function normWord(w){
+  if(_normCache[w]) return _normCache[w];
+  let n=w;
+  if(/^[a-z0-9]+$/.test(w) && /ph|[qzv]|ee|oo|aa|ai|ay|ey|au|ou|ei|h|(.)\1/.test(w)){
+    n=w.replace(/ph/g,'f').replace(/q/g,'k').replace(/z/g,'j').replace(/v/g,'w')
+      .replace(/ee/g,'i').replace(/oo/g,'u').replace(/aa/g,'a')
+      .replace(/ai/g,'e').replace(/ay/g,'e').replace(/ey/g,'e')
+      .replace(/au/g,'o').replace(/ou/g,'o').replace(/ei/g,'e')
+      .replace(/([bcdfgjkpst])h/g,'$1')
+      .replace(/(.)\1+/g,'$1')
+      .replace(/h$/,'');
+  }
+  return _normCache[w]=n;
+}
+// Score 0-100 for query word qw against kalaam word w (both lowercase).
+function wordScore(qw,w){
+  if(!qw||!w) return 0;
+  if(qw===w) return 100;
+  const nq=normWord(qw), nw=normWord(w);
+  if(nq===nw) return 92;
+  let best=0;
+  // Substring only counts when the shorter word is substantial, so a
+  // query word merely containing a tiny word ("tumhare" ⊃ "tum") is
+  // not treated as a match everywhere.
+  const subScore=(a,b,base)=>{
+    const sh=Math.min(a.length,b.length), lo=Math.max(a.length,b.length);
+    if(sh<4||sh/lo<0.55) return 0;
+    return (a.includes(b)||b.includes(a))?base-Math.min(14,(lo-sh)*3):0;
+  };
+  best=Math.max(best,subScore(qw,w,84),subScore(nq,nw,78));
+  if(best>=76) return best;
+  // Fuzzy edits: raw spelling, then normalized spelling. Beyond
+  // 1 edit the first letter must agree after normalization (covers
+  // z/j, q/k, ph/f typos) — otherwise unrelated words flood in.
+  const lim=Math.max(qw.length,w.length)<=4?1:(Math.max(qw.length,w.length)<=7?2:3);
+  const dRaw=editDistCapped(qw,w,lim);
+  if(dRaw<=lim && (dRaw<=1||nw[0]===nq[0])) best=Math.max(best,70-dRaw*14);
+  const nlim=Math.max(nq.length,nw.length)<=4?1:(Math.max(nq.length,nw.length)<=7?2:3);
+  const dNorm=editDistCapped(nq,nw,nlim);
+  if(dNorm<=nlim && (dNorm<=1||nw[0]===nq[0])) best=Math.max(best,72-dNorm*13);
+  return best;
+}
+const MATCH_MIN=32; // below this a word does not count as matched
 function editDist(a,b){
   const m=a.length, n=b.length, d=[];
   for(let i=0;i<=m;i++) d[i]=[i];
@@ -82,15 +131,19 @@ function editDist(a,b){
   return d[m][n];
 }
 function wordMatch(qw, hay){
-  const words=hay.split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/);
-  for(const w of words){
-    if(!w) continue;
-    if(w.includes(qw)) return true;
-    const lim=w.length<=5?1:2;
-    if(Math.abs(w.length-qw.length)>lim) continue;
-    if(editDist(qw,w)<=lim) return true;
+  // hay may be a single word (highlight) or a whole text (fallback scan).
+  for(const w of hay.split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/)){
+    if(w && wordScore(qw,w)>=MATCH_MIN) return true;
   }
   return false;
+}
+// Best score of query word qw against any word in a word list.
+function bestWordScore(qw, words){
+  const nq=normWord(qw);
+  for(const w of words){ if(w===qw) return 100; if(normWord(w)===nq) return 92; }
+  let best=0;
+  for(const w of words){ const s=wordScore(qw,w); if(s>best){ best=s; if(best>=84) break; } }
+  return best;
 }
 function fuzzyMatch(text,q){
   if(!q) return true;
@@ -98,7 +151,28 @@ function fuzzyMatch(text,q){
   if(hay.includes(q)) return true;
   const qwords=queryWords(q);
   if(!qwords.length) return false;
-  return qwords.every(qw=>wordMatch(qw,hay));
+  const s=scoreText(hay,qwords);
+  return passesThreshold(s.matched,s.total,qwords.length);
+}
+// Score a text against query words: per query word, best word score.
+function scoreText(text,qwords){
+  const words=[...new Set(text.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2))];
+  let matched=0,total=0;
+  for(const qw of qwords){
+    const s=bestWordScore(qw,words);
+    if(s>=MATCH_MIN){ matched++; total+=s; }
+  }
+  return {matched,total};
+}
+// Result threshold: all words matched with a decent average, or all but
+// one (longer queries: all but two) with a strong average. Keeps weak
+// one-word coincidences (e.g. only "liye") out of multi-word results.
+function passesThreshold(matched,total,n){
+  if(!n||!matched) return false;
+  if(matched===n) return total>=56*n;
+  if(n>=3 && matched>=n-1) return total>=66*n;
+  if(n>=5 && matched>=n-2) return total>=70*n;
+  return false;
 }
 let vocabCache=null, vocabCacheFor=null;
 function getVocab(){
@@ -122,14 +196,18 @@ function suggestCorrection(q){
   let changed=false;
   const corrected=qwords.map(qw=>{
     if(vocab.has(qw)) return qw;
-    const lim=qw.length<=5?1:2;
-    let best=null, bestD=lim+1;
-    for(const w of vocab){
-      if(Math.abs(w.length-qw.length)>lim) continue;
-      const d=editDist(qw,w);
-      if(d<bestD){bestD=d; best=w; if(d===1) break;}
+    let best=null, bestS=0;
+    const cands=regVocab?candidateWords(qw):(idxVocab?idxCandidateWords(qw):null);
+    if(cands){
+      for(const [w,sc] of cands) if(sc>bestS){ bestS=sc; best=w; }
+    } else {
+      for(const w of vocab){
+        if(Math.abs(w.length-qw.length)>3) continue;
+        const sc=wordScore(qw,w);
+        if(sc>bestS){ bestS=sc; best=w; }
+      }
     }
-    if(best){changed=true; return best;}
+    if(best && bestS>=MATCH_MIN){changed=true; return best;}
     return qw;
   });
   return changed?corrected.join(' '):null;
@@ -179,7 +257,12 @@ function highlight(text,q){
   const spans=[];
   const sep=/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/g;
   let m, last=0;
-  const markWord=(w,s,e)=>{ if(w && qwords.some(qw=>wordMatch(qw,w))) spans.push([s,e]); };
+  const markCache={};
+  const markWord=(w,s,e)=>{
+    if(!w) return;
+    if(!(w in markCache)) markCache[w]=qwords.some(qw=>wordScore(qw,w)>=MATCH_MIN);
+    if(markCache[w]) spans.push([s,e]);
+  };
   while((m=sep.exec(low))!==null){ markWord(low.slice(last,m.index),last,m.index); last=sep.lastIndex; }
   markWord(low.slice(last),last,low.length);
   // Very short query (no 3+ letter words): fall back to the exact phrase.
@@ -201,8 +284,18 @@ function firstMatchLine(x,q){
   const pools=Array.isArray(x)?x:[...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[])];
   if(!Array.isArray(x)){ const ov=x.other_version||{};
   pools.push(...(ov.roman||[]),...(ov.hindi||[]),...(ov.urdu||[])); }
-  for(const line of pools){ if(strongMatch(line,q)) return line; }
-  for(const line of pools){ if(fuzzyMatch(line,q)) return line; }
+  const qwords=queryWords(q);
+  let best=null,bestMatched=0,bestTotal=0;
+  for(const line of pools){
+    const s=scoreText(line,qwords);
+    if(s.matched>bestMatched||(s.matched===bestMatched&&s.total>bestTotal)){
+      best=line; bestMatched=s.matched; bestTotal=s.total;
+      if(bestMatched===qwords.length && bestTotal>=90*qwords.length) break;
+    }
+  }
+  // Show the snippet when the line carries at least half the query
+  // words (or one strong word for short queries).
+  if(best && (bestMatched>=Math.ceil(qwords.length/2) || bestTotal>=76)) return best;
   return null;
 }
 function card(x,q,fullOnly){
@@ -247,9 +340,9 @@ function renderHome(){
 // words live in are fetched (a few KB each), and line buckets only for
 // displayed full-text-only cards (highlight snippet). If any register
 // fetch fails, search falls back to the old chunk download.
-let regVocab=null, regVocabSet=null, regVocabByLen=null;
+let regVocab=null, regVocabSet=null, regVocabByLen=null, regVocabNorm=null, regNormToWords=null, regByNormFirst=null;
 const regBucketCache={}, lineBucketCache={}, snippetLines={};
-const deepCache={}; let deepLoadingFor=null, deepFailed=false;
+let deepFailed=false;
 function regBucketOf(word){
   let h=5381;
   for(const ch of [...word].slice(0,2)) h=((h*33)+ch.codePointAt(0))>>>0;
@@ -260,7 +353,14 @@ function loadVocab(){
   if(regVocab) return Promise.resolve(regVocab);
   return fetchJson('search/vocab.json?'+DV).then(v=>{
     regVocab=v; regVocabSet=new Set(v); regVocabByLen={};
-    for(const w of v){ const l=w.length; (regVocabByLen[l]=regVocabByLen[l]||[]).push(w); }
+    regVocabNorm=new Array(v.length); regNormToWords={}; regByNormFirst={};
+    for(let i=0;i<v.length;i++){
+      const w=v[i], l=w.length;
+      (regVocabByLen[l]=regVocabByLen[l]||[]).push(w);
+      const n=normWord(w); regVocabNorm[i]=n;
+      (regNormToWords[n]=regNormToWords[n]||[]).push(w);
+      (regByNormFirst[n[0]]=regByNormFirst[n[0]]||[]).push(w);
+    }
     return v;
   });
 }
@@ -273,6 +373,28 @@ function loadBucket(cache,prefix,n){
 // Bounded Damerau-Levenshtein: true when editDist(a,b) <= lim, with
 // early exit — same result as editDist()<=lim, far cheaper over the
 // whole vocabulary.
+function editDistCapped(a,b,lim){
+  const m=a.length, n=b.length;
+  if(Math.abs(m-n)>lim) return lim+1;
+  const INF=lim+1;
+  let prev2=new Array(n+1).fill(INF), prev=new Array(n+1).fill(INF), cur=new Array(n+1).fill(INF);
+  for(let j=0;j<=Math.min(n,lim);j++) prev[j]=j;
+  for(let i=1;i<=m;i++){
+    cur.fill(INF);
+    if(i<=lim) cur[0]=i;
+    let rowMin=cur[0];
+    const j0=Math.max(1,i-lim), j1=Math.min(n,i+lim);
+    for(let j=j0;j<=j1;j++){
+      const cost=a[i-1]===b[j-1]?0:1;
+      let v=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost);
+      if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) v=Math.min(v, prev2[j-2]+1);
+      cur[j]=v; if(v<rowMin) rowMin=v;
+    }
+    if(rowMin>lim) return lim+1;
+    const t=prev2; prev2=prev; prev=cur; cur=t;
+  }
+  return prev[n];
+}
 function editDistLE(a,b,lim){
   const m=a.length, n=b.length;
   if(Math.abs(m-n)>lim) return false;
@@ -295,54 +417,88 @@ function editDistLE(a,b,lim){
   }
   return prev[n]<=lim;
 }
-// Candidate vocab words for one query word, split exactly like the old
-// wordMatch(): substring hits are "strong", 1-2 edit hits are fuzzy.
+// Candidate vocab words for one query word with scores (word -> score).
+// Exact / normalized-exact come from maps; substring and fuzzy scan the
+// vocabulary once per query word (cached). Fuzzy prefilter: same first
+// letter after normalization (covers z/j, q/k, ph/f style typos) or a
+// 1-edit match, so the scan stays cheap on phones.
+// All 1-edit variants of a Latin query word (delete/transpose/
+// substitute/insert) — set lookups catch first-letter typos that the
+// first-letter fuzzy bucket would miss, at negligible cost.
+function oneEditVariants(qw){
+  if(!/^[a-z]+$/.test(qw)) return [];
+  const out=new Set(), A='abcdefghijklmnopqrstuvwxyz';
+  for(let i=0;i<qw.length;i++){
+    out.add(qw.slice(0,i)+qw.slice(i+1));
+    if(i<qw.length-1) out.add(qw.slice(0,i)+qw[i+1]+qw[i]+qw.slice(i+2));
+    for(const c of A) if(c!==qw[i]) out.add(qw.slice(0,i)+c+qw.slice(i+1));
+  }
+  for(let i=0;i<=qw.length;i++) for(const c of A) out.add(qw.slice(0,i)+c+qw.slice(i));
+  return [...out];
+}
 const candidateCache={};
 function candidateWords(qw){
   if(candidateCache[qw]) return candidateCache[qw];
-  const sub=[], fuzzy=[];
-  for(const w of regVocab) if(w.includes(qw)) sub.push(w);
-  for(let l=Math.max(2,qw.length-2); l<=qw.length+2; l++){
-    for(const w of (regVocabByLen[l]||[])){
-      if(w.includes(qw)) continue;
-      const lim=w.length<=5?1:2;
-      if(editDistLE(qw,w,lim)) fuzzy.push(w);
-    }
+  const out=new Map();
+  const add=(w,sc)=>{ if(sc>=MATCH_MIN && sc>(out.get(w)||0)) out.set(w,sc); };
+  if(regVocabSet.has(qw)) add(qw,100);
+  const nq=normWord(qw);
+  for(const w of (regNormToWords[nq]||[])) add(w,92);
+  for(let i=0;i<regVocab.length;i++){
+    const w=regVocab[i];
+    if(w.includes(qw)||qw.includes(w)) add(w,wordScore(qw,w));
+    else if(regVocabNorm[i].includes(nq)||nq.includes(regVocabNorm[i])) add(w,wordScore(qw,w));
   }
-  return candidateCache[qw]={sub, fuzzy};
-}
-function postingsInto(bucketData, words, set){
-  for(const w of words){
-    const deltas=bucketData[w]; if(!deltas) continue;
-    let i=0; for(const d of deltas){ i+=d; set.add(i); }
+  const lim=qw.length<=3?1:(qw.length<=6?2:3);
+  for(const v of oneEditVariants(qw)) if(regVocabSet.has(v)) add(v,wordScore(qw,v));
+  const fuzzyPool=new Set([...(regByNormFirst[nq[0]]||[]),...(regByNormFirst[normWord(qw[0])]||[])]);
+  for(const w of fuzzyPool){
+    if(out.has(w)||Math.abs(w.length-qw.length)>lim) continue;
+    add(w,wordScore(qw,w));
   }
+  // Cap pathological candidate lists (very common substrings), best first.
+  let entries=[...out.entries()];
+  if(entries.length>600){ entries.sort((a,b)=>b[1]-a[1]); entries=entries.slice(0,600); }
+  return candidateCache[qw]=new Map(entries);
 }
-// Returns {exact:Set(id), fuzzy:Set(id)} for the query, or null when the
-// register cannot answer (no 3+ letter words / fetch failure) and the
-// caller must fall back to the old chunk scan.
-function deepSearch(q){
+// Scored deep search over the register. Returns a Map of
+// kalaam index -> {matched,total} (best score per query word), or null
+// when the register cannot answer (no 3+ letter words / fetch failure)
+// and the caller must fall back to the old chunk scan.
+async function deepSearch(q, token){
   const qwords=queryWords(q);
-  if(!qwords.length) return Promise.resolve(null);
-  return loadVocab().then(()=>{
-    const perWord=qwords.map(candidateWords);
+  if(!qwords.length) return null;
+  try{
+    await loadVocab();
+    const perWord=[];
+    for(const qw of qwords){
+      perWord.push(candidateWords(qw));
+      if(token!==undefined && token!==searchToken) return null; // stale
+      await yieldToBrowser();
+    }
     const buckets=new Set();
-    for(const c of perWord) for(const w of [...c.sub,...c.fuzzy]) buckets.add(regBucketOf(w));
-    return Promise.all([...buckets].map(n=>loadBucket(regBucketCache,'reg',n).then(d=>[n,d])))
-      .then(pairs=>{ const bucketData=Object.fromEntries(pairs);
-        let exact=null, fuzzy=null;
-        for(const c of perWord){
-          const subSet=new Set(), allSet=new Set();
-          for(const w of c.sub) postingsInto(bucketData[regBucketOf(w)]||{},[w],subSet);
-          for(const w of c.fuzzy) postingsInto(bucketData[regBucketOf(w)]||{},[w],allSet);
-          for(const i of subSet) allSet.add(i);
-          exact=exact===null?subSet:new Set([...exact].filter(i=>subSet.has(i)));
-          fuzzy=fuzzy===null?allSet:new Set([...fuzzy].filter(i=>allSet.has(i)));
-        }
-        const toIds=set=>new Set([...set].sort((a,b)=>a-b).map(i=>all[i]&&all[i].id).filter(Boolean));
-        return {exact:toIds(exact), fuzzy:toIds(fuzzy)};
-      });
-  }).catch(()=>null);
+    for(const c of perWord) for(const w of c.keys()) buckets.add(regBucketOf(w));
+    const pairs=await Promise.all([...buckets].map(n=>loadBucket(regBucketCache,'reg',n).then(d=>[n,d])));
+    if(token!==undefined && token!==searchToken) return null;
+    const bucketData=Object.fromEntries(pairs);
+    const scores=new Map(); // idx -> {per:[best score per query word],bonus}
+    perWord.forEach((c,qi)=>{
+      const best=new Map(); // idx -> best score for this query word
+      for(const [w,sc] of c){
+        const deltas=(bucketData[regBucketOf(w)]||{})[w]; if(!deltas) continue;
+        let i=0;
+        for(const d of deltas){ i+=d; if(sc>(best.get(i)||0)) best.set(i,sc); }
+      }
+      for(const [i,sc] of best){
+        let e=scores.get(i);
+        if(!e){ e={per:new Array(qwords.length).fill(0),bonus:0}; scores.set(i,e); }
+        if(sc>e.per[qi]) e.per[qi]=sc;
+      }
+    });
+    return scores;
+  }catch(e){ return null; }
 }
+function yieldToBrowser(){ return new Promise(r=>setTimeout(r,0)); }
 // Fetch line buckets for displayed full-text-only cards, then re-render
 // so their highlighted snippet appears. Cards show immediately either way.
 let snippetLoading=false;
@@ -354,7 +510,7 @@ function ensureSnippets(ids){
   snippetLoading=true;
   Promise.all([...buckets].map(n=>loadBucket(lineBucketCache,'lines',n).then(d=>{
     for(const k in d){ const x=all[+k]; if(x) snippetLines[x.id]=d[k]; }
-  }))).then(()=>{ snippetLoading=false; render(false); })
+  }))).then(()=>{ snippetLoading=false; if(lastSearch && lastSearch.key===searchEl.value.trim().toLowerCase()+'|'+cat) render(false); })
   .catch(()=>{ snippetLoading=false; need.forEach(id=>{ snippetLines[id]=[]; }); });
 }
 function loadFullChunks(){
@@ -369,6 +525,218 @@ function loadFullChunks(){
     fetch('lyrics-f.json?'+DV).then(r=>r.json()).catch(()=>[])
   ]).then(parts=>{full=[...parts[0],...parts[1],...parts[2],...parts[3],...parts[4],...parts[5]]; fullLoading=false; render();});
 }
+// ---- Scored search orchestration ----
+// Typing must never block: the input handler only (re)arms a debounce
+// timer and bumps searchToken. The search itself runs async in phases
+// (index scores -> register deep scores), yielding to the browser
+// between phases; stale results (token changed) are discarded. The
+// previous list stays on screen until new results are ready.
+let searchToken=0, lastSearch=null; // {key, items, fullOnly}
+let idxVocab=null, idxWordPostings=null, idxTitleWords=null, idxPreviewWords=null, idxNormToWords=null;
+function buildIndexSearch(){
+  if(idxVocab) return;
+  idxWordPostings=new Map(); idxTitleWords=[]; idxPreviewWords=[]; idxNormToWords={};
+  all.forEach((x,i)=>{
+    const titleWords=new Set(x.title.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2));
+    idxTitleWords.push(titleWords);
+    idxPreviewWords.push(new Set((x.preview||[]).join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2)));
+    const words=new Set(indexText(x).toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2));
+    for(const w of words){
+      if(!idxWordPostings.has(w)) idxWordPostings.set(w,[]);
+      idxWordPostings.get(w).push(i);
+    }
+  });
+  idxVocab=[...idxWordPostings.keys()];
+  for(const w of idxVocab){ const n=normWord(w); (idxNormToWords[n]=idxNormToWords[n]||[]).push(w); }
+}
+const idxCandidateCache={};
+function idxCandidateWords(qw){
+  if(idxCandidateCache[qw]) return idxCandidateCache[qw];
+  const out=new Map();
+  const add=(w,sc)=>{ if(sc>=MATCH_MIN && sc>(out.get(w)||0)) out.set(w,sc); };
+  if(idxWordPostings.has(qw)) add(qw,100);
+  const nq=normWord(qw);
+  for(const w of (idxNormToWords[nq]||[])) add(w,92);
+  for(const v of oneEditVariants(qw)) if(idxWordPostings.has(v)) add(v,wordScore(qw,v));
+  for(const w of idxVocab){
+    if(out.has(w)) continue;
+    if(w.includes(qw)||qw.includes(w)){ add(w,wordScore(qw,w)); continue; }
+    const nw=normWord(w);
+    if(nw.includes(nq)||nq.includes(nw)){ add(w,wordScore(qw,w)); continue; }
+    if(Math.abs(w.length-qw.length)>3||nw[0]!==nq[0]) continue;
+    add(w,wordScore(qw,w));
+  }
+  return idxCandidateCache[qw]=out;
+}
+// Map idx -> {per:[score per query word], bonus} from title/poet/
+// category/preview. Title hits earn a bonus so the right kalaam
+// outranks line-only coincidences.
+function indexScores(q,qwords){
+  buildIndexSearch();
+  const scores=new Map();
+  qwords.forEach((qw,qi)=>{
+    const best=new Map(), titleBest=new Map(), previewBest=new Map();
+    for(const [w,sc] of idxCandidateWords(qw)){
+      for(const i of idxWordPostings.get(w)){
+        if(sc>(best.get(i)||0)) best.set(i,sc);
+        if(idxTitleWords[i].has(w) && sc>(titleBest.get(i)||0)) titleBest.set(i,sc);
+        if(idxPreviewWords[i].has(w) && sc>(previewBest.get(i)||0)) previewBest.set(i,sc);
+      }
+    }
+    for(const [i,sc] of best){
+      let e=scores.get(i);
+      if(!e){ e={per:new Array(qwords.length).fill(0),bonus:0}; scores.set(i,e); }
+      if(sc>e.per[qi]) e.per[qi]=sc;
+    }
+    // Title hits are the strongest relevance signal after exact lines:
+    // a query matching the title must outrank full-text coincidences.
+    for(const [i,sc] of titleBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*1.1;
+    for(const [i,sc] of previewBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*0.25;
+  });
+  // Exact phrase in the title is the strongest signal of all.
+  for(const [i,e] of scores){
+    if(all[i].title.toLowerCase().includes(q)) e.bonus+=150;
+  }
+  return scores;
+}
+function mergeScores(a,b,n){
+  const out=new Map();
+  for(const src of [a,b]){
+    if(!src) continue;
+    for(const [i,e] of src){
+      let o=out.get(i);
+      if(!o){ o={per:new Array(n).fill(0),bonus:0}; out.set(i,o); }
+      for(let k=0;k<n;k++) if(e.per[k]>o.per[k]) o.per[k]=e.per[k];
+      o.bonus=Math.max(o.bonus,e.bonus||0);
+    }
+  }
+  return out;
+}
+// Rarity weight per query word: common words (liye, hai, tumhare)
+// count less than distinctive ones (zameen, zaman).
+function queryWeights(qwords){
+  buildIndexSearch();
+  return qwords.map(qw=>{
+    const seen=new Set();
+    for(const w of idxCandidateWords(qw).keys())
+      for(const i of idxWordPostings.get(w)) seen.add(i);
+    const df=Math.max(seen.size,1);
+    return Math.max(0.3,Math.min(1.1,Math.log10(all.length/df)/1.6));
+  });
+}
+function rankedItems(scores,qwords,weights){
+  const n=qwords.length, rows=[];
+  for(const [i,e] of scores){
+    const x=all[i]; if(!x||!inCat(x)) continue;
+    let matched=0,total=0,weighted=0;
+    e.per.forEach((sc,k)=>{ if(sc>=MATCH_MIN){ matched++; total+=sc; weighted+=sc*(weights?weights[k]:1); } });
+    if(!passesThreshold(matched,total,n)) continue;
+    rows.push({x,i,matched,total,rank:weighted+(e.bonus||0)});
+  }
+  rows.sort((a,b)=>b.matched-a.matched||b.rank-a.rank||a.i-b.i);
+  return rows.slice(0,500);
+}
+// Line co-occurrence bonus for the top candidates: query words found
+// together in ONE line (the sher the user half-remembers) outrank the
+// same words scattered across a long kalaam. Uses the line buckets
+// already fetched for snippets; only the top 24 are checked.
+async function lineBonus(rows,qwords,token){
+  const top=rows.slice(0,24);
+  if(!top.length) return rows;
+  try{
+    const buckets=new Set(top.map(r=>r.i%512));
+    await Promise.all([...buckets].map(n=>loadBucket(lineBucketCache,'lines',n).then(d=>{
+      for(const k in d){ const x=all[+k]; if(x) snippetLines[x.id]=d[k]; }
+    })));
+  }catch(e){ return rows; }
+  if(token!==searchToken) return rows;
+  const qNorms=qwords.map(normWord);
+  for(const r of top){
+    const lines=snippetLines[r.x.id]||[];
+    let bestMatched=0,bestTotal=0;
+    for(const line of lines){
+      // Fast pass: exact/normalized word presence via set lookup.
+      // Only lines already carrying half the query get fuzzy scoring.
+      const words=line.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2);
+      const wset=new Set(words), nset=new Set(words.map(normWord));
+      let exact=0;
+      qwords.forEach((qw,k)=>{ if(wset.has(qw)||nset.has(qNorms[k])) exact++; });
+      if(exact<Math.ceil(qwords.length/2) && exact<bestMatched) continue;
+      const s=exact===qwords.length?{matched:exact,total:100*exact}:scoreText(line,qwords);
+      if(s.matched>bestMatched||(s.matched===bestMatched&&s.total>bestTotal)){
+        bestMatched=s.matched; bestTotal=s.total;
+      }
+    }
+    if(bestMatched>=Math.ceil(qwords.length/2)) r.rank+=bestTotal*0.9;
+    r.lineMatched=bestMatched;
+  }
+  top.sort((a,b)=>b.matched-a.matched||b.rank-a.rank||a.i-b.i);
+  return [...top,...rows.slice(24)];
+}
+async function runSearch(q,token){
+  const qwords=queryWords(q);
+  let items=[], fullOnly=new Set();
+  if(!qwords.length){
+    items=all.filter(x=>inCat(x)&&indexText(x).toLowerCase().includes(q));
+  } else {
+    const idx=indexScores(q,qwords);
+    const weights=queryWeights(qwords);
+    await yieldToBrowser();
+    if(token!==searchToken) return;
+    const idxRows=rankedItems(idx,qwords,weights);
+    const top=idxRows[0];
+    const indexComplete=top && top.matched===qwords.length && top.total>=62*qwords.length;
+    let deep=null;
+    if(!indexComplete){
+      if(deepFailed && full){
+        // Register unavailable: old chunk scan, chunked so typing stays free.
+        deep=new Map();
+        for(let s0=0;s0<full.length;s0+=400){
+          for(let i=s0;i<Math.min(s0+400,full.length);i++){
+            const sc=scoreText(fullText(full[i]),qwords);
+            if(sc.matched) deep.set(i,{per:qwords.map((_,k)=>k<sc.matched?Math.round(sc.total/sc.matched):0),bonus:0});
+          }
+          await yieldToBrowser();
+          if(token!==searchToken) return;
+        }
+      } else if(!deepFailed){
+        // Show index results immediately; deep results re-rank after.
+        if(idxRows.length && token===searchToken){
+          lastSearch={key:q+'|'+cat,items:idxRows.map(r=>r.x),fullOnly:new Set()};
+          displayResults(q);
+        }
+        deep=await deepSearch(q,token);
+        if(token!==searchToken) return;
+        if(!deep){ deepFailed=true; loadFullChunks(); }
+      } else {
+        loadFullChunks(); // fallback data on its way; index results stand
+      }
+    }
+    const merged=mergeScores(idx,deep,qwords.length);
+    let rows=rankedItems(merged,qwords,weights);
+    if(deep) rows=await lineBonus(rows,qwords,token);
+    if(token!==searchToken) return;
+    items=rows.map(r=>r.x);
+    const idxMatched=new Map();
+    for(const [i,e] of idx) idxMatched.set(i,e.per.filter(sc=>sc>=MATCH_MIN).length);
+    fullOnly=new Set(rows.filter(r=>(idxMatched.get(r.i)||0)<qwords.length).map(r=>r.x.id));
+  }
+  if(token!==searchToken) return;
+  lastSearch={key:q+'|'+cat,items,fullOnly};
+  displayResults(q);
+}
+function displayResults(q){
+  const items=lastSearch?lastSearch.items:[];
+  const fullOnly=lastSearch?lastSearch.fullOnly:null;
+  const sugg=(q && items.length===0)?suggestCorrection(q):null;
+  const suggHtml=sugg?`<div class="empty"><p>Did you mean: <a href="#" id="didYouMean">${sugg}</a>?</p></div>`:'';
+  listEl.innerHTML = suggHtml + (items.length ? items.slice(0,shown).map(x=>card(x,q,fullOnly)).join('') + (items.length>shown?`<button id="seeMore" class="see-more">See more (${items.length-shown} more)</button>`:'') : '<div class="empty"><p>No results found.</p><p>Try another word, or just part of a line — search works across every line and word.</p></div>');
+  if(fullOnly) ensureSnippets(items.slice(0,shown).filter(x=>fullOnly.has(x.id)).map(x=>x.id));
+  const suggLink=document.getElementById('didYouMean');
+  if(suggLink) suggLink.onclick=(e)=>{e.preventDefault(); searchEl.value=sugg; syncClear(); render(); searchEl.focus();};
+  _wireSeeMore();
+  document.body.classList.remove('loading');
+}
 function render(reset=true){
   if(reset) shown=PAGE;
   const q=searchEl.value.trim().toLowerCase();
@@ -376,46 +744,14 @@ function render(reset=true){
     if(!q && cat==='All' && home){ renderHome(); return; }
     ensureIndex(); return; // keep current content until index arrives
   }
+  if(q){
+    if(lastSearch && lastSearch.key===q+'|'+cat){ displayResults(q); return; }
+    const token=++searchToken;
+    runSearch(q,token);
+    return; // previous list stays visible; results replace it when ready
+  }
   let fullOnly=null;
-  // Exact first: a plain substring scan is cheap; the fuzzy (edit-distance)
-  // scan runs only when no exact match exists, so typing stays fast.
-  let items=all.filter(x=>inCat(x) && (!q || strongMatch(indexText(x),q)));
-  if(q && items.length===0) items=all.filter(x=>inCat(x) && matchesIndex(x,q));
-  const strong=!q || items.some(x=>strongMatch(indexText(x),q));
-  if(q && !full && (items.length===0 || !strong)){
-    if(deepFailed && !full){ loadFullChunks(); listEl.innerHTML='<div class="empty"><p>Searching full lyrics, please wait…</p></div>'; return; }
-    else if(deepCache[q]){
-      const deep=deepCache[q];
-      const byId={}; all.forEach(x=>{ byId[x.id]=x; });
-      const exact=[...deep.exact].map(id=>byId[id]).filter(x=>x&&inCat(x));
-      const exactIds=new Set(exact.map(x=>x.id));
-      const indexIds=new Set(items.map(x=>x.id));
-      const fm=[...deep.fuzzy].map(id=>byId[id]).filter(x=>x&&inCat(x));
-      items=[...exact, ...items.filter(x=>!exactIds.has(x.id)), ...fm.filter(x=>!exactIds.has(x.id) && !indexIds.has(x.id))];
-      fullOnly=new Set(items.filter(x=>!indexIds.has(x.id)).map(x=>x.id));
-    } else {
-      if(deepLoadingFor!==q){
-        deepLoadingFor=q;
-        deepSearch(q).then(res=>{
-          if(deepLoadingFor===q) deepLoadingFor=null;
-          if(res) deepCache[q]=res; else deepFailed=true;
-          render();
-        });
-      }
-      listEl.innerHTML='<div class="empty"><p>Searching full lyrics, please wait…</p></div>';
-      return;
-    }
-  }
-  if(q && full){
-    const fm=full.filter(x=>inCat(x) && matchesFull(x,q));
-    const exact=fm.filter(x=>strongMatch(fullText(x),q));
-    const exactIds=new Set(exact.map(x=>x.id));
-    const indexIds=new Set(items.map(x=>x.id));
-    items=[...exact, ...items.filter(x=>!exactIds.has(x.id)), ...fm.filter(x=>!exactIds.has(x.id) && !indexIds.has(x.id))];
-    // Full-text-only hits (no index match): their matching line may be deeper
-    // than the card preview, so the card shows it as a highlighted snippet.
-    fullOnly=new Set(items.filter(x=>!indexIds.has(x.id)).map(x=>x.id));
-  }
+  let items=all.filter(x=>inCat(x));
   if(!q && cat==='All'){
     const cats=[...new Set(all.map(x=>x.category))];
     const popular=[...all].slice(0,10);
@@ -463,11 +799,14 @@ const _wireSeeMore=()=>{const b=document.getElementById('seeMore'); if(b) b.oncl
 const clearBtn=document.getElementById('clearSearch');
 function syncClear(){ if(clearBtn) clearBtn.classList.toggle('show', !!searchEl.value); }
 syncClear();
-// Debounce: search only after the user pauses typing (250ms), so each
-// keystroke doesn't run a full scan over all 3,114 lyrics.
+// Typing must be instant: the input handler does NO searching, scanning
+// or rendering — it only invalidates stale results and (re)arms a
+// 200ms debounce timer, so every character appears in the search bar
+// the moment it is typed. The search itself runs async afterwards
+// (see runSearch) and never blocks the next keystroke.
 let searchTimer=null;
-searchEl.oninput=()=>{syncClear(); clearTimeout(searchTimer); searchTimer=setTimeout(()=>render(),250);};
-if(clearBtn) clearBtn.onclick=()=>{searchEl.value=''; syncClear(); render(); searchEl.focus();};
+searchEl.oninput=()=>{ syncClear(); searchToken++; clearTimeout(searchTimer); searchTimer=setTimeout(()=>render(),200); };
+if(clearBtn) clearBtn.onclick=()=>{ searchToken++; clearTimeout(searchTimer); searchEl.value=''; syncClear(); lastSearch=null; render(); searchEl.focus(); };
 
 const darkBtn=document.getElementById('darkToggle');
 function applyDark(){const d=localStorage.getItem('naat-dark')==='1';document.body.classList.toggle('dark',d);}
