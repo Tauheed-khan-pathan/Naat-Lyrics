@@ -1,4 +1,4 @@
-/*brand-font*/@font-face{font-family:'Dancing Script';font-style:normal;font-weight:400 700;font-display:swap;src:url(https://fonts.gstatic.com/l/font?kit=If2RXTr6YS-zF4S-kcSWSVi_swLigOYlihQcga-HmApLIKQW2g&skey=c89f400061e5d0a8&v=v29) format('woff2');unicode-range:U+2e,U+41,U+46,U+61,U+63,U+6c-6f,U+74}*{box-sizing:border-box}html,body{overflow-x:clip}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f7f7f5;color:#1f2937;line-height:1.65}
+/*brand-font*/@font-face{font-family:'Dancing Script';font-style:normal;font-weight:700;font-display:swap;src:url(https://fonts.gstatic.com/l/font?kit=If2cXTr6YS-zF4S-kcSWSVi_sxjsohD9F50Ruu7B1i0HSOB7ptHA9WRvkpx6ctZSb8xOqkOqvm9JlHhPDrn-ISIBHffpAdnRvmUKwynquZM6yLatETKSUBKIEjy5nhxR6IOuqSSVrKhtUTGSZ8KNHb9fb02HjjsLVhdV&skey=c89f400061e5d0a8&v=v29) format('woff2');unicode-range:U+20-21,U+26-29,U+2c-3b,U+3f,U+41-5a,U+61-7a,U+b7,U+2019,U+2022}*{box-sizing:border-box}html,body{overflow-x:clip}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f7f7f5;color:#1f2937;line-height:1.65}
 .site-header{background:#0b3d2e;color:#fff;position:sticky;top:0;z-index:10}
 .bar{max-width:960px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .logo{color:#fff;text-decoration:none;font-family:'Dancing Script',cursive;font-size:1.45rem;font-weight:400;letter-spacing:.6px;white-space:nowrap}
@@ -346,3 +346,9 @@ body.lyric.dark .to-top-btn{background:linear-gradient(180deg,rgba(255,255,255,.
 body.lyric.dark .to-top-btn:hover{filter:brightness(1.1)}
 body.lyric.dark .to-top-btn:active{filter:brightness(.96);box-shadow:0 1px 6px rgba(0,0,0,.25)}
 @media(max-width:600px){body.condensed .site-header .bar{padding:4px 10px;gap:6px}body.condensed .logo{font-size:1.05rem}body.condensed .header-search{height:34px}body.condensed .bar .dark-btn{width:32px;height:32px}body.condensed .lyric-toolbar-row{padding:4px 10px}}
+
+/* one initial font: header, loading, footer, Font button, kalaam titles */
+.logo,.site-footer .foot-logo,.loading-name,.font-cycle-btn,body.lyric h1,.mini-card strong,.card h2 a{font-family:'Dancing Script',cursive;font-weight:700}
+body.lyric h1{font-size:1.9rem;line-height:1.25}
+.mini-card strong{font-size:1.3rem;line-height:1.25}
+.card h2 a{font-size:1.55rem;line-height:1.25}
