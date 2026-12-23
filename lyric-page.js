@@ -6,6 +6,32 @@
 let lang = 'roman', size = 1.1;
 const FONT_NAMES = {roman: ['Default', 'Merriweather', 'Lora'], hindi: ['Default', 'Noto Sans Devanagari', 'Baloo 2'], urdu: ['Noto Nastaliq', 'Scheherazade New', 'System Default']};
 const FONT_DEFAULT = {roman: 0, hindi: 2, urdu: 0};
+// Lazy web fonts (Problem 4, Tauheed 23 Dec 2026): page opens in the
+// system default font with ZERO web-font downloads. A font's CSS is
+// injected only when its script tab is opened or the user picks it in
+// the font cycler (or a saved preference needs it on open). Browser
+// cache keeps it after first load; display=swap avoids invisible text.
+const FONT_CSS = {
+  roman: {1: 'Merriweather:wght@400;700', 2: 'Lora:wght@400;700'},
+  hindi: {1: 'Noto+Sans+Devanagari:wght@400;700', 2: 'Baloo+2:wght@400;700'},
+  urdu: {0: 'Noto+Nastaliq+Urdu:wght@400;700', 1: 'Scheherazade+New:wght@400;700'}
+};
+const loadedFonts = {};
+function ensureFont(l, idx) {
+  const fam = FONT_CSS[l] && FONT_CSS[l][idx];
+  if (!fam || loadedFonts[fam]) return;
+  loadedFonts[fam] = true;
+  const pre1 = document.createElement('link');
+  pre1.rel = 'preconnect'; pre1.href = 'https://fonts.googleapis.com';
+  const pre2 = document.createElement('link');
+  pre2.rel = 'preconnect'; pre2.href = 'https://fonts.gstatic.com'; pre2.crossOrigin = '';
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?family=' + fam + '&display=swap';
+  document.head.appendChild(pre1);
+  document.head.appendChild(pre2);
+  document.head.appendChild(link);
+}
 function fontKey(l) { return 'naat-font-' + l; }
 function savedFont(l) {
   const names = FONT_NAMES[l] || FONT_NAMES.roman;
@@ -37,6 +63,7 @@ function showLang() {
     d.hidden = !active;
     if (active) {
       d.dataset.font = savedFont(l);
+      ensureFont(l, parseInt(d.dataset.font, 10));
       d.style.fontSize = ((l === 'urdu' ? size + 0.4 : size)) + 'rem';
     }
   });
