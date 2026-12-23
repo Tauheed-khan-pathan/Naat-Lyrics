@@ -65,10 +65,11 @@ function scrollActiveTabIntoView(){
 // are ignored. Matching is SCORE-based (23 Dec 2026 fix): every query
 // word earns a score against a kalaam word — exact > Roman-Urdu
 // spelling-normalized (zameen/zamin, sarkaar/sarkar, rasool/rasul,
-// madina/madeena, z/j, q/k, ph/f, v/w, doubled letters, aspirate h)
-// > substring > 1-3 edits (Damerau-Levenshtein). A kalaam no longer
-// needs EVERY query word to match: results rank by matched-word count
-// then total score, with a threshold so weak/unrelated hits do not
+// madina/madeena, kaese/kaise, mae/me, z/j, q/k, ph/f, v/w, doubled
+// letters, aspirate h) > substring > 1-3 edits (Damerau-Levenshtein).
+// A kalaam no longer needs EVERY query word to match: results rank by
+// a combined score (matched count + match quality + rarity + title /
+// line bonuses), with a threshold so weak/unrelated hits do not
 // clutter the list. E.g. "Zamino zma tumhare liye" now finds
 // "Zameen-o-Zaman Tumhare Liye" (zamino~zameen, zma~zaman).
 function queryWords(q){
@@ -78,10 +79,11 @@ const _normCache={};
 function normWord(w){
   if(_normCache[w]) return _normCache[w];
   let n=w;
-  if(/^[a-z0-9]+$/.test(w) && /ph|[qzv]|ee|oo|aa|ai|ay|ey|au|ou|ei|h|(.)\1/.test(w)){
+  if(/^[a-z0-9]+$/.test(w) && /ph|[qzv]|ee|oo|aa|ai|ay|ey|au|ou|ei|ae|h|(.)\1/.test(w)){
     n=w.replace(/ph/g,'f').replace(/q/g,'k').replace(/z/g,'j').replace(/v/g,'w')
       .replace(/ee/g,'i').replace(/oo/g,'u').replace(/aa/g,'a')
       .replace(/ai/g,'e').replace(/ay/g,'e').replace(/ey/g,'e')
+      .replace(/ae/g,'e')
       .replace(/au/g,'o').replace(/ou/g,'o').replace(/ei/g,'e')
       .replace(/([bcdfgjkpst])h/g,'$1')
       .replace(/(.)\1+/g,'$1')
@@ -625,10 +627,11 @@ async function indexScores(q,qwords,token){
       if(!e){ e={per:new Array(qwords.length).fill(0),bonus:0}; scores.set(i,e); }
       if(sc>e.per[qi]) e.per[qi]=sc;
     }
-    // Title hits are the strongest relevance signal after exact lines:
-    // a query matching the title must outrank full-text coincidences.
-    for(const [i,sc] of titleBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*1.1;
-    for(const [i,sc] of previewBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*0.25;
+    // Title hits help, but modestly: long titles containing common
+    // query words must not outrank the kalaam whose sher line was
+    // typed. Exact title phrase (below) stays the strongest signal.
+    for(const [i,sc] of titleBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*0.35;
+    for(const [i,sc] of previewBest) if(sc>=MATCH_MIN) scores.get(i).bonus+=sc*0.15;
     await yieldToBrowser();
     if(token!==undefined && token!==searchToken) return null;
   }
@@ -651,6 +654,7 @@ function mergeScores(a,b,n){
   }
   return out;
 }
+const GLUE_WORDS=new Set(['me','men','he','hen','tha','thi','the','ka','ki','ke','ko','se','par','pe','aur','or','e','o','hu','hun','ho','na','ne','bhi','jo','to','hi','ek']);
 // Rarity weight per query word: common words (liye, hai, tumhare)
 // count less than distinctive ones (zameen, zaman).
 async function queryWeights(qwords,token){
@@ -663,7 +667,12 @@ async function queryWeights(qwords,token){
     for(const w of cand.keys())
       for(const i of idxWordPostings.get(w)) seen.add(i);
     const df=Math.max(seen.size,1);
-    weights.push(Math.max(0.3,Math.min(1.1,Math.log10(all.length/df)/1.6)));
+    let w=Math.max(0.3,Math.min(1.1,Math.log10(all.length/df)/1.6));
+    // Glue words (mae/me/main, hai, ka/ki/ke...) appear in almost
+    // every kalaam; index-only rarity underestimates that, so cap
+    // their weight — they must not outvote distinctive line words.
+    if(GLUE_WORDS.has(normWord(qw))) w=Math.min(w,0.3);
+    weights.push(w);
     await yieldToBrowser();
     if(token!==undefined && token!==searchToken) return null;
   }
@@ -676,17 +685,32 @@ function rankedItems(scores,qwords,weights){
     let matched=0,total=0,weighted=0;
     e.per.forEach((sc,k)=>{ if(sc>=MATCH_MIN){ matched++; total+=sc; weighted+=sc*(weights?weights[k]:1); } });
     if(!passesThreshold(matched,total,n)) continue;
-    rows.push({x,i,matched,total,rank:weighted+(e.bonus||0)});
+    // Combined rank, NOT matched-count first: a kalaam matching 4 of 5
+    // line words strongly (the sher the user half-remembers, one word
+    // misremembered) must not sit below hundreds of kalaam where all
+    // 5 common words merely occur scattered. Matched count still
+    // counts (+30/word), match quality and rarity decide the rest.
+    // Small metadata-quality nudge: when the same kalaam exists twice,
+    // the copy with a known shayar should surface above "Unknown".
+    const poetBonus=(x.poet&&x.poet!=='Unknown')?15:0;
+    rows.push({x,i,matched,total,avg:total/matched,rank:weighted+(e.bonus||0)+matched*30+poetBonus});
   }
-  rows.sort((a,b)=>b.matched-a.matched||b.rank-a.rank||a.i-b.i);
+  rows.sort((a,b)=>b.rank-a.rank||b.matched-a.matched||b.total-a.total||a.i-b.i);
   return rows.slice(0,500);
 }
 // Line co-occurrence bonus for the top candidates: query words found
 // together in ONE line (the sher the user half-remembers) outrank the
 // same words scattered across a long kalaam. Uses the line buckets
-// already fetched for snippets; only the top 24 are checked.
+// already fetched for snippets. The pool is the union of the top 20
+// by rank and the top 20 by average match quality (nearly all words
+// matched): a strong line hit can rank low overall when one query
+// word is misremembered, and it must still get its line check.
 async function lineBonus(rows,qwords,token){
-  const top=rows.slice(0,24);
+  const n=qwords.length;
+  const byAvg=rows.filter(r=>r.matched>=Math.max(2,n-1))
+    .slice().sort((a,b)=>b.avg-a.avg||b.matched-a.matched||b.rank-a.rank).slice(0,20);
+  const poolSet=new Set([...rows.slice(0,20),...byAvg]);
+  const top=rows.filter(r=>poolSet.has(r));
   if(!top.length) return rows;
   try{
     const buckets=new Set(top.map(r=>r.i%512));
@@ -698,7 +722,7 @@ async function lineBonus(rows,qwords,token){
   const qNorms=qwords.map(normWord);
   for(const r of top){
     const lines=snippetLines[r.x.id]||[];
-    let bestMatched=0,bestTotal=0;
+    let bestMatched=0,bestBonus=0;
     for(const line of lines){
       // Fast pass: exact/normalized word presence via set lookup.
       // Only lines already carrying half the query get fuzzy scoring.
@@ -706,19 +730,40 @@ async function lineBonus(rows,qwords,token){
       const wset=new Set(words), nset=new Set(words.map(normWord));
       let exact=0;
       qwords.forEach((qw,k)=>{ if(wset.has(qw)||nset.has(qNorms[k])) exact++; });
-      if(exact<Math.ceil(qwords.length/2) && exact<bestMatched) continue;
+      // Fuzzy-score any line carrying at least 2 query words exactly/
+      // normalized (the rest may be misspelt); skip the rest.
+      if(exact<Math.min(2,qwords.length)) continue;
       const s=exact===qwords.length?{matched:exact,total:100*exact}:scoreText(line,qwords);
-      if(s.matched>bestMatched||(s.matched===bestMatched&&s.total>bestTotal)){
-        bestMatched=s.matched; bestTotal=s.total;
+      if(s.matched<Math.ceil(qwords.length/2)) continue;
+      // Word-order bonus: query words appearing in the SAME order in
+      // one line is the sher the user typed from memory; the same
+      // words in another order are usually coincidence.
+      const pos=[];
+      for(const qw of qwords){
+        let bp=-1,bs=0;
+        words.forEach((w,wi)=>{ const sc=wordScore(qw,w); if(sc>bs){bs=sc;bp=wi;} });
+        if(bs>=MATCH_MIN) pos.push(bp);
       }
+      let seq=0; const lis=[];
+      for(const p of pos){
+        let lo=0,hi=lis.length;
+        while(lo<hi){ const mid=(lo+hi)>>1; if(lis[mid]<p) lo=mid+1; else hi=mid; }
+        lis[lo]=p; if(lo+1>seq) seq=lo+1;
+      }
+      // Scale by how much of the query the one line carries, squared:
+      // 4-of-5 words in one sher is far stronger evidence than 3-of-5.
+      const bonus=s.total*0.9*Math.pow(s.matched/qwords.length,2)
+        +(seq>=3?seq*30:0);
+      if(bonus>bestBonus) bestBonus=bonus;
+      if(s.matched>bestMatched) bestMatched=s.matched;
     }
-    if(bestMatched>=Math.ceil(qwords.length/2)) r.rank+=bestTotal*0.9;
+    r.rank+=bestBonus;
     r.lineMatched=bestMatched;
     await yieldToBrowser();
     if(token!==searchToken) return rows;
   }
-  top.sort((a,b)=>b.matched-a.matched||b.rank-a.rank||a.i-b.i);
-  return [...top,...rows.slice(24)];
+  top.sort((a,b)=>b.rank-a.rank||b.matched-a.matched||b.total-a.total||a.i-b.i);
+  return [...top,...rows.filter(r=>!poolSet.has(r))];
 }
 async function runSearch(q,token){
   await yieldToBrowser(); // let the typed character paint first
@@ -734,7 +779,11 @@ async function runSearch(q,token){
     if(!weights || token!==searchToken) return;
     const idxRows=rankedItems(idx,qwords,weights);
     const top=idxRows[0];
-    const indexComplete=top && top.matched===qwords.length && top.total>=62*qwords.length;
+    // Only a near-exact index hit (exact title / poet name) skips the
+    // deep line search; a merely fuzzy title/preview match must not
+    // hide the kalaam whose sher line the user actually typed.
+    const indexComplete=top && top.matched===qwords.length
+      && top.total>=(qwords.length<=2?90:85)*qwords.length;
     let deep=null;
     if(!indexComplete){
       if(deepFailed && full){
@@ -751,7 +800,7 @@ async function runSearch(q,token){
       } else if(!deepFailed){
         // Show index results immediately; deep results re-rank after.
         if(idxRows.length && token===searchToken){
-          lastSearch={key:q+'|'+cat,items:idxRows.map(r=>r.x),fullOnly:new Set()};
+          lastSearch={key:q+'|'+cat,items:idxRows.map(r=>r.x),fullOnly:new Set(),partial:true};
           displayResults(q);
         }
         deep=await deepSearch(q,token);
@@ -794,7 +843,7 @@ function render(reset=true){
     ensureIndex(); return; // keep current content until index arrives
   }
   if(q){
-    if(lastSearch && lastSearch.key===q+'|'+cat){ displayResults(q); return; }
+    if(lastSearch && !lastSearch.partial && lastSearch.key===q+'|'+cat){ displayResults(q); return; }
     const token=++searchToken;
     runSearch(q,token);
     return; // previous list stays visible; results replace it when ready
