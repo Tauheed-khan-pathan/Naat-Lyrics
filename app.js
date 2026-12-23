@@ -1,5 +1,5 @@
 /*brand-name*/(function(){function b(){document.querySelectorAll('.logo,.foot-logo,.loading-name .ghost,.loading-name .solid').forEach(function(e){e.textContent='Allnaat.com';});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',b);else b();})();
-const DV='v=22';
+const DV='v=23';
 let all=[], poets=[], cat='All', size=1.05, full=null, fullLoading=false;
 // "Other" group (homepage category boxes only): the small categories live
 // under one box, but cards/pages still show their real category.
