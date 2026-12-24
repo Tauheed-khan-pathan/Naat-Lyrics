@@ -1,5 +1,5 @@
 /*brand-name*/(function(){function b(){document.querySelectorAll('.logo,.foot-logo,.loading-name .ghost,.loading-name .solid').forEach(function(e){e.textContent='Allnaat.com';});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',b);else b();})();
-const DV='v=23';
+const DV='v=24';
 let all=[], poets=[], cat='All', size=1.05, full=null, fullLoading=false;
 // "Other" group (homepage category boxes only): the small categories live
 // under one box, but cards/pages still show their real category.
@@ -539,7 +539,8 @@ function loadFullChunks(){
     fetch('lyrics-c.json?'+DV).then(r=>r.json()).catch(()=>[]),
     fetch('lyrics-d.json?'+DV).then(r=>r.json()).catch(()=>[]),
     fetch('lyrics-e.json?'+DV).then(r=>r.json()).catch(()=>[]),
-    fetch('lyrics-f.json?'+DV).then(r=>r.json()).catch(()=>[])
+    fetch('lyrics-f.json?'+DV).then(r=>r.json()).catch(()=>[]),
+    fetch('lyrics-g.json?'+DV).then(r=>r.json()).catch(()=>[])
   ]).then(parts=>{full=[...parts[0],...parts[1],...parts[2],...parts[3],...parts[4],...parts[5]]; fullLoading=false; render();});
 }
 // ---- Scored search orchestration ----
