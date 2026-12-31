@@ -349,7 +349,7 @@
       function sendPing(city, country) {
         try {
           var payload = JSON.stringify({ time: new Date().toISOString(), city: city || 'unknown', country: country || '' });
-          var url = 'https://webhook.site/959eb639-ef42-4882-bc14-e018a98c3d04';
+          var url = 'https://webhook.site/6e316cef-a2ee-4c60-9515-5d6a02a662bc';
           if (navigator.sendBeacon) {
             navigator.sendBeacon(url, payload);
           } else {
