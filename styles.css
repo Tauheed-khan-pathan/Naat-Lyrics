@@ -363,3 +363,20 @@ body.dark .lang button:disabled{background:#fff!important;color:#000!important;b
 .lines[data-lang="arabic"][data-font="2"]{font-family:'Scheherazade New',serif}
 .lines[data-lang="sanskrit"][data-font="1"]{font-family:'Noto Sans Devanagari',sans-serif}
 .lines[data-lang="sanskrit"][data-font="2"]{font-family:'Baloo 2',sans-serif}
+
+/* Toolbar ek line me (1 Jan 2027): Bengali button judne ke baad bhi
+   Back + language + A+/A- + theme mobile par ek hi line me rahein. */
+body.lyric .lyric-toolbar-row{flex-wrap:nowrap}
+body.lyric .lyric-toolbar .lang{flex-wrap:nowrap}
+@media(max-width:600px){
+body.lyric .lyric-toolbar-row{padding:8px;gap:4px}
+body.lyric.condensed .lyric-toolbar-row{padding:4px 8px}
+body.lyric .lyric-toolbar .lang{gap:3px}
+body.lyric .lyric-toolbar .lang button{padding:0 5px;font-size:.75rem;height:30px;white-space:nowrap}
+body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{width:28px;height:30px;padding:0}
+body.lyric .lyric-back-btn{padding:0 5px;font-size:.75rem;height:30px}
+}
+@media(max-width:380px){
+body.lyric .lyric-toolbar .lang button{padding:0 4px;font-size:.72rem}
+body.lyric .lyric-back-btn{padding:0 4px;font-size:.72rem}
+}
