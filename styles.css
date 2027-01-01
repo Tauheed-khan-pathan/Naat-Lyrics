@@ -380,3 +380,25 @@ body.lyric .lyric-back-btn{padding:0 5px;font-size:.75rem;height:30px}
 body.lyric .lyric-toolbar .lang button{padding:0 4px;font-size:.72rem}
 body.lyric .lyric-back-btn{padding:0 4px;font-size:.72rem}
 }
+
+/* Toolbar ek line pakka (1 Jan 2027, v64): pichhla fix styles.css me tha
+   lekin version v63 hi raha, phone ne purani cached CSS dikhayi.
+   Ab version v64 + buttons aur chhote, koi wrap nahi, koi squeeze nahi. */
+body.lyric .lyric-toolbar-row{flex-wrap:nowrap!important;justify-content:flex-start}
+body.lyric .lyric-toolbar .lang{flex-wrap:nowrap!important;flex:0 1 auto;margin-left:auto}
+body.lyric .lyric-toolbar .lang button,body.lyric .lyric-back-btn{flex:none;white-space:nowrap}
+@media(max-width:600px){
+body.lyric .lyric-toolbar-row{padding:8px 6px;gap:3px}
+body.lyric.condensed .lyric-toolbar-row{padding:4px 6px}
+body.lyric .lyric-toolbar .lang{gap:3px}
+body.lyric .lyric-toolbar .lang button{padding:0 5px;font-size:.74rem;height:30px}
+body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{width:27px;height:30px;padding:0;flex:none}
+body.lyric .lyric-back-btn{padding:0 5px;font-size:.74rem;height:30px}
+}
+@media(max-width:380px){
+body.lyric .lyric-toolbar-row{padding:8px 4px;gap:2px}
+body.lyric .lyric-toolbar .lang{gap:2px}
+body.lyric .lyric-toolbar .lang button{padding:0 4px;font-size:.7rem}
+body.lyric .lyric-back-btn{padding:0 4px;font-size:.7rem}
+body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{width:25px}
+}
