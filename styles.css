@@ -102,9 +102,11 @@ body.dark .lyric-back-btn{color:#a7f3d0;border-color:#ffffff40}
 .lyric-toolbar #fontUp,.lyric-toolbar #fontDown,.lyric-toolbar .dark-btn{width:36px;height:36px;padding:0}
 .lyric-back-btn{height:36px;display:inline-flex;align-items:center;padding:0 10px}
 @media(max-width:600px){
-.lyric-toolbar .lang button{height:32px;padding:0 6px;font-size:.8rem}
-.lyric-toolbar #fontUp,.lyric-toolbar #fontDown,.lyric-toolbar .dark-btn{width:32px;height:32px}
-.lyric-back-btn{height:32px;padding:0 6px;font-size:.8rem}
+.lyric-toolbar-row{flex-wrap:nowrap;gap:5px;padding:8px}
+.lyric-toolbar .lang{flex:1;flex-wrap:nowrap;gap:4px;justify-content:flex-end}
+.lyric-toolbar .lang button{height:42px;padding:0 2px;font-size:.92rem;flex:1 1 0;min-width:0;white-space:nowrap}
+.lyric-toolbar #fontUp,.lyric-toolbar #fontDown,.lyric-toolbar .dark-btn{width:auto;height:42px}
+.lyric-back-btn{height:42px;padding:0 10px;font-size:.92rem}
 }
 
 .urdu-lines{font-family:inherit;line-height:1.85;word-spacing:0.15em;text-align:right;font-variant-ligatures:normal;font-feature-settings:normal}
