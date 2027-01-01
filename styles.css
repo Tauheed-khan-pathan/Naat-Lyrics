@@ -404,3 +404,28 @@ body.lyric .lyric-toolbar .lang button{padding:0 4px;font-size:.7rem}
 body.lyric .lyric-back-btn{padding:0 4px;font-size:.7rem}
 body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{width:25px}
 }
+
+/* Toolbar bade buttons (1 Jan 2027, v66): Tauheed ka order — buttons bade,
+   Back aur right buttons ke beech bas halka sa gap, sab ek line me.
+   Purani rules buttons 30px chhote karke right dhakel rahi thi (bada gap).
+   Ab .lang poori bachi jagah leta hai, language buttons fail kar bade hote
+   hain, gap sirf 5px. Normal + Bengali dono pages par lagu. */
+body.lyric .lyric-toolbar-row{flex-wrap:nowrap!important;justify-content:flex-start;gap:6px;padding:8px 10px}
+body.lyric .lyric-back-btn{flex:none;height:44px;padding:0 14px;font-size:.95rem;display:inline-flex;align-items:center}
+body.lyric .lyric-toolbar .lang{flex:1 1 auto!important;margin-left:0!important;flex-wrap:nowrap!important;gap:5px;min-width:0}
+body.lyric .lyric-toolbar .lang button{flex:1 1 0;min-width:0;height:44px;padding:0 4px;font-size:.95rem;white-space:nowrap}
+body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{flex:0 0 40px;width:40px;height:44px;padding:0}
+@media(max-width:600px){
+body.lyric .lyric-toolbar-row{padding:8px;gap:5px}
+body.lyric .lyric-back-btn{height:44px;padding:0 11px;font-size:.92rem}
+body.lyric .lyric-toolbar .lang{gap:4px}
+body.lyric .lyric-toolbar .lang button{height:44px;padding:0 3px;font-size:.9rem}
+body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{flex-basis:38px;width:38px;height:44px}
+}
+@media(max-width:380px){
+body.lyric .lyric-toolbar-row{padding:8px 6px;gap:4px}
+body.lyric .lyric-back-btn{padding:0 8px;font-size:.85rem}
+body.lyric .lyric-toolbar .lang{gap:3px}
+body.lyric .lyric-toolbar .lang button{padding:0 2px;font-size:.82rem}
+body.lyric .lyric-toolbar #fontUp,body.lyric .lyric-toolbar #fontDown,body.lyric .lyric-toolbar .dark-btn{flex-basis:34px;width:34px}
+}
