@@ -1,5 +1,5 @@
 /*brand-name*/(function(){function b(){document.querySelectorAll('.logo,.foot-logo,.loading-name .ghost,.loading-name .solid').forEach(function(e){e.textContent='Allnaat.com';});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',b);else b();})();
-const DV='v=33';
+const DV='v=34';
 let all=[], poets=[], cat='All', size=1.05, full=null, fullLoading=false;
 // "Other" group (homepage category boxes only): the small categories live
 // under one box, but cards/pages still show their real category.
@@ -74,7 +74,7 @@ function scrollActiveTabIntoView(){
 // clutter the list. E.g. "Zamino zma tumhare liye" now finds
 // "Zameen-o-Zaman Tumhare Liye" (zamino~zameen, zma~zaman).
 function queryWords(q){
-  return q.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=3);
+  return q.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/).filter(w=>w.length>=3);
 }
 const _normCache={};
 function normWord(w){
@@ -135,7 +135,7 @@ function editDist(a,b){
 }
 function wordMatch(qw, hay){
   // hay may be a single word (highlight) or a whole text (fallback scan).
-  for(const w of hay.split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/)){
+  for(const w of hay.split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/)){
     if(w && wordScore(qw,w)>=MATCH_MIN) return true;
   }
   return false;
@@ -159,7 +159,7 @@ function fuzzyMatch(text,q){
 }
 // Score a text against query words: per query word, best word score.
 function scoreText(text,qwords){
-  const words=[...new Set(text.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2))];
+  const words=[...new Set(text.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/).filter(w=>w.length>=2))];
   let matched=0,total=0;
   for(const qw of qwords){
     const s=bestWordScore(qw,words);
@@ -184,9 +184,9 @@ function getVocab(){
   if(vocabCache&&vocabCacheFor===src) return vocabCache;
   const s=new Set();
   const texts=full
-    ? full.map(x=>[x.title,...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[]),...((x.other_version||{}).roman||[]),...((x.other_version||{}).hindi||[]),...((x.other_version||{}).urdu||[])].join(' '))
+    ? full.map(x=>[x.title,...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[]),...(x.bengali||[]),...(x.arabic||[]),...(x.sanskrit||[]),...((x.other_version||{}).roman||[]),...((x.other_version||{}).hindi||[]),...((x.other_version||{}).urdu||[])].join(' '))
     : all.map(x=>[x.title,x.poet,x.category,x.khawan||'',(x.preview||[]).join(' ')].join(' '));
-  for(const t of texts) for(const w of t.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/)) if(w.length>=3) s.add(w);
+  for(const t of texts) for(const w of t.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/)) if(w.length>=3) s.add(w);
   vocabCache=s; vocabCacheFor=src; return s;
 }
 // "Did you mean" suggestion: corrects each query word to its nearest
@@ -230,7 +230,7 @@ function strongMatch(text,q){
   if(hay.includes(q)) return true;
   const qwords=queryWords(q);
   if(!qwords.length) return false;
-  const words=hay.split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/);
+  const words=hay.split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/);
   return qwords.every(qw=>words.some(w=>w && w.includes(qw)));
 }
 function indexText(x){
@@ -242,7 +242,7 @@ function matchesFull(x,q){
 }
 function fullText(x){
   const ov=x.other_version||{};
-  return x.title+' '+(x.roman||[]).join(' ')+' '+(x.hindi||[]).join(' ')+' '+((x.urdu)||[]).join(' ')
+  return x.title+' '+(x.roman||[]).join(' ')+' '+(x.hindi||[]).join(' ')+' '+((x.urdu)||[]).join(' ')+' '+((x.bengali)||[]).join(' ')+' '+((x.arabic)||[]).join(' ')+' '+((x.sanskrit)||[]).join(' ')
     +' '+((ov.roman)||[]).join(' ')+' '+((ov.hindi)||[]).join(' ')+' '+((ov.urdu)||[]).join(' ');
 }
 // ---- Search highlight ----
@@ -258,7 +258,7 @@ function highlight(text,q){
   const low=text.toLowerCase();
   const qwords=queryWords(q);
   const spans=[];
-  const sep=/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/g;
+  const sep=/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/g;
   let m, last=0;
   const markCache={};
   const markWord=(w,s,e)=>{
@@ -284,7 +284,7 @@ function highlight(text,q){
 // the query — shown as a highlighted snippet when the match is deeper than
 // the card's 2-line preview. Only called for rendered full-text hits.
 function firstMatchLine(x,q){
-  const pools=Array.isArray(x)?x:[...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[])];
+  const pools=Array.isArray(x)?x:[...(x.roman||[]),...(x.hindi||[]),...(x.urdu||[]),...(x.bengali||[]),...(x.arabic||[]),...(x.sanskrit||[])];
   if(!Array.isArray(x)){ const ov=x.other_version||{};
   pools.push(...(ov.roman||[]),...(ov.hindi||[]),...(ov.urdu||[])); }
   const qwords=queryWords(q);
@@ -561,9 +561,9 @@ function buildIndexSearch(){
     const postings=new Map(), titleWords=[], previewWords=[], normTo={};
     for(let i=0;i<all.length;i++){
       const x=all[i];
-      titleWords.push(new Set(x.title.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2)));
-      previewWords.push(new Set((x.preview||[]).join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2)));
-      const words=new Set(indexText(x).toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2));
+      titleWords.push(new Set(x.title.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/).filter(w=>w.length>=2)));
+      previewWords.push(new Set((x.preview||[]).join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/).filter(w=>w.length>=2)));
+      const words=new Set(indexText(x).toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/).filter(w=>w.length>=2));
       for(const w of words){
         if(!postings.has(w)) postings.set(w,[]);
         postings.get(w).push(i);
@@ -728,7 +728,7 @@ async function lineBonus(rows,qwords,token){
     for(const line of lines){
       // Fast pass: exact/normalized word presence via set lookup.
       // Only lines already carrying half the query get fuzzy scoring.
-      const words=line.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0600-\u06FF]+/).filter(w=>w.length>=2);
+      const words=line.toLowerCase().split(/[^a-z0-9\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]+/).filter(w=>w.length>=2);
       const wset=new Set(words), nset=new Set(words.map(normWord));
       let exact=0;
       qwords.forEach((qw,k)=>{ if(wset.has(qw)||nset.has(qNorms[k])) exact++; });

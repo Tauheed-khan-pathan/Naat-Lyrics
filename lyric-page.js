@@ -83,9 +83,15 @@
 // script only toggles languages, font size, font choice, dark mode,
 // the header search pill, the footer-aware button lift and the share button.
 // No fetch, no loader: a static page renders instantly.
-let lang = 'roman', size = 1.1;
-const FONT_NAMES = {roman: ['Default', 'Merriweather', 'Lora'], hindi: ['Default', 'Noto Sans Devanagari', 'Baloo 2'], urdu: ['Noto Nastaliq', 'Scheherazade New', 'System Default']};
-const FONT_DEFAULT = {roman: 0, hindi: 2, urdu: 0};
+// Special-language pages (Bengali/Arabic/Sanskrit/English-only): the
+// original-language button carries class=active in the HTML, so the page
+// opens in that language. Normal pages keep Eng (roman) default.
+let lang = (document.querySelector('.lang button[data-lang].active') || {}).dataset?.lang || 'roman', size = 1.1;
+// Roman button ab "Eng" hai (Tauheed 1 Jan 2027) — header me jagah bane.
+// Purani static pages me abhi "Roman" likha hai, yahan badal dete hain.
+document.querySelectorAll('.lang button[data-lang="roman"]').forEach(b => { b.textContent = 'Eng'; b.title = 'English / Roman'; });
+const FONT_NAMES = {roman: ['Default', 'Merriweather', 'Lora'], hindi: ['Default', 'Noto Sans Devanagari', 'Baloo 2'], urdu: ['Noto Nastaliq', 'Scheherazade New', 'System Default'], bengali: ['Default', 'Noto Sans Bengali', 'Hind Siliguri'], arabic: ['Default', 'Noto Naskh Arabic', 'Scheherazade New'], sanskrit: ['Default', 'Noto Sans Devanagari', 'Baloo 2']};
+const FONT_DEFAULT = {roman: 0, hindi: 2, urdu: 0, bengali: 1, arabic: 1, sanskrit: 1};
 // Lazy web fonts (Problem 4, Tauheed 23 Dec 2026): page opens in the
 // system default font with ZERO web-font downloads. A font's CSS is
 // injected only when its script tab is opened or the user picks it in
@@ -94,7 +100,10 @@ const FONT_DEFAULT = {roman: 0, hindi: 2, urdu: 0};
 const FONT_CSS = {
   roman: {1: 'Merriweather:wght@400;700', 2: 'Lora:wght@400;700'},
   hindi: {1: 'Noto+Sans+Devanagari:wght@400;700', 2: 'Baloo+2:wght@400;700'},
-  urdu: {0: 'Noto+Nastaliq+Urdu:wght@400;700', 1: 'Scheherazade+New:wght@400;700'}
+  urdu: {0: 'Noto+Nastaliq+Urdu:wght@400;700', 1: 'Scheherazade+New:wght@400;700'},
+  bengali: {1: 'Noto+Sans+Bengali:wght@400;700', 2: 'Hind+Siliguri:wght@400;700'},
+  arabic: {1: 'Noto+Naskh+Arabic:wght@400;700', 2: 'Scheherazade+New:wght@400;700'},
+  sanskrit: {1: 'Noto+Sans+Devanagari:wght@400;700', 2: 'Baloo+2:wght@400;700'}
 };
 const loadedFonts = {};
 function ensureFont(l, idx) {
@@ -144,7 +153,7 @@ function showLang() {
     if (active) {
       d.dataset.font = savedFont(l);
       ensureFont(l, parseInt(d.dataset.font, 10));
-      d.style.fontSize = ((l === 'urdu' ? size + 0.4 : size)) + 'rem';
+      d.style.fontSize = (((l === 'urdu' || l === 'arabic') ? size + 0.4 : size)) + 'rem';
     }
   });
   document.querySelectorAll('.lang button[data-lang]').forEach(y => y.classList.toggle('active', y.dataset.lang === lang));
@@ -152,6 +161,7 @@ function showLang() {
 }
 showLang();
 document.querySelectorAll('.lang button[data-lang]').forEach(b => b.onclick = () => {
+  if (b.disabled) return; // black-and-white band button (special-language page)
   lang = b.dataset.lang;
   fontIdx = savedFont(lang);
   updateDashes();

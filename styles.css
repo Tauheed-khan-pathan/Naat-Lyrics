@@ -352,3 +352,14 @@ body.lyric.dark .to-top-btn:active{filter:brightness(.96);box-shadow:0 1px 6px r
 body.lyric h1{font-size:1.6rem;line-height:1.3}
 .mini-card strong{font-size:1.05rem;line-height:1.3}
 .card h2 a{font-size:1.25rem;line-height:1.3}
+
+/* Special-language pages (Tauheed 1 Jan 2027): jo language is kalaam me
+   nahi hai uska button black-and-white band dikhta hai. */
+.lang button:disabled{background:#111!important;background-image:none!important;color:#fff!important;border-color:#fff!important;filter:grayscale(1);opacity:.55;cursor:not-allowed;box-shadow:none!important}
+body.dark .lang button:disabled{background:#fff!important;color:#000!important;border-color:#000!important}
+.lines[data-lang="bengali"][data-font="1"]{font-family:'Noto Sans Bengali',sans-serif}
+.lines[data-lang="bengali"][data-font="2"]{font-family:'Hind Siliguri',sans-serif}
+.lines[data-lang="arabic"][data-font="1"]{font-family:'Noto Naskh Arabic',serif}
+.lines[data-lang="arabic"][data-font="2"]{font-family:'Scheherazade New',serif}
+.lines[data-lang="sanskrit"][data-font="1"]{font-family:'Noto Sans Devanagari',sans-serif}
+.lines[data-lang="sanskrit"][data-font="2"]{font-family:'Baloo 2',sans-serif}
