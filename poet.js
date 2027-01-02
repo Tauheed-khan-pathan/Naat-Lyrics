@@ -1,4 +1,4 @@
-const DV='v=35';
+const DV='v=36';
 let poet=null, all=[], tab='lyrics';
 const el=document.getElementById('poet');
 const id=new URLSearchParams(location.search).get('id');

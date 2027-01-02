@@ -1,11 +1,11 @@
 # All Naat Lyrics
 
-> All Naat Lyrics is a collection of Naat, Hamd, Salaam, Noha, Manqabat and Rubayat lyrics in Roman Urdu, Hindi and Urdu. The site has 4,341 lyrics by 40 poets, searchable by title, category, poet and full lyrics text.
+> All Naat Lyrics is a collection of Naat, Hamd, Salaam, Noha, Manqabat and Rubayat lyrics in Roman Urdu, Hindi and Urdu. The site has 4,351 lyrics by 40 poets, searchable by title, category, poet and full lyrics text.
 
 ## Site
 
 - [Home](https://allnaat.com/): Browse lyrics by category, search titles and full lyrics text.
-- [A–Z Index](https://allnaat.com/a-z.html): All 4,341 lyrics sorted by title.
+- [A–Z Index](https://allnaat.com/a-z.html): All 4,351 lyrics sorted by title.
 - [Most Famous](https://allnaat.com/most-read.html): Top 100 most-read lyrics.
 - [Recently Added](https://allnaat.com/recent.html): Newest 100 lyrics.
 - [Poets (Shuara)](https://allnaat.com/poets.html): 40 poets with their lyrics.
@@ -14,12 +14,12 @@
 
 ## Categories
 
-- Naat (2,071 lyrics): Poetry in praise of Prophet Muhammad.
-- Manqabat (800 lyrics): Poetry in praise of saints and the Prophet's family.
-- Noha (932 lyrics): Elegies, mostly about Karbala.
+- Naat (2,075 lyrics): Poetry in praise of Prophet Muhammad.
+- Manqabat (801 lyrics): Poetry in praise of saints and the Prophet's family.
+- Noha (936 lyrics): Elegies, mostly about Karbala.
 - Hamd (297 lyrics): Poetry in praise of Allah.
 - Salaam (164 lyrics): Salutations to the Prophet.
-- Dua (31 lyrics): Supplications.
+- Dua (32 lyrics): Supplications.
 - Durood (5 lyrics): Salutations and blessings.
 - Sufi Kalam (22 lyrics): Sufi poetry.
 - Tarana (3 lyrics): Anthem-style poetry.
